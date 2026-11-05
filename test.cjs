@@ -1,0 +1,14 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync(__dirname+'/app.js','utf8');
+const context=vm.createContext({crypto:require('node:crypto').webcrypto,TextEncoder,TextDecoder,btoa,atob,Uint8Array,types:[['note']]});
+vm.runInContext(source.slice(source.indexOf('const b64='),source.indexOf('const toast='))+source.slice(source.indexOf('async function derive'),source.indexOf('function save()'))+source.slice(source.indexOf('function occurrences('),source.indexOf('function render()')),context);
+const expense={id:'1',title:'Rent',amount:100,currency:'EGP',due:'2026-01-31',repeat:'monthly',paid:{'2026-02-28':'2026-02-20'}};
+const rows=context.occurrences([expense],'year','2026-09');
+assert.equal(rows.length,12);assert.equal(rows[1].date,'2026-02-28');assert.equal(rows[1].isPaid,true);assert.equal(rows[2].isPaid,false);assert.equal(rows[3].date,'2026-04-30');
+assert.equal(context.occurrences([{...expense,due:'2026-09-14'}],'year','2026-01').length,4);
+assert.equal(context.occurrences([{...expense,repeat:'once'}],'year','2027-01').length,0);
+assert.equal(context.occurrences([{...expense,repeat:'once'}],'year','2026-01').length,1);
+assert.equal(context.occurrences([{...expense,due:'2024-02-29',repeat:'yearly'}],'year','2025-05')[0].date,'2025-02-28');
+assert.equal(context.occurrences([expense],'month','2026-02').length,1);
+assert.equal(context.occurrences([expense],'month','').length,0);
+(async()=>{const salt=context.crypto.getRandomValues(new Uint8Array(16));const key=await context.derive('test-password',salt);const data=JSON.stringify({entries:[],expenses:[]});const encrypted=await context.encrypt(data,key,salt);context.validateEnvelope(encrypted);assert.ok(!JSON.stringify(encrypted).includes('entries'));const plain=await context.crypto.subtle.decrypt({name:'AES-GCM',iv:Uint8Array.from(atob(encrypted.iv),c=>c.charCodeAt(0))},key,Uint8Array.from(atob(encrypted.data),c=>c.charCodeAt(0)));assert.equal(new TextDecoder().decode(plain),data);const wrong=await context.derive('wrong-password',salt);await assert.rejects(()=>context.crypto.subtle.decrypt({name:'AES-GCM',iv:Uint8Array.from(atob(encrypted.iv),c=>c.charCodeAt(0))},wrong,Uint8Array.from(atob(encrypted.data),c=>c.charCodeAt(0))));console.log('PASS: recurrence, month boundaries, independent payments, encryption round trip, wrong password rejection');})().catch(e=>{console.error(e);process.exitCode=1});

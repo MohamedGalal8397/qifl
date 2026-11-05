@@ -1,0 +1,11 @@
+node_modules/
+release/
+.runtime/
+__pycache__/
+*.pending.json
+vault*.json
+*.daftar
+backups/
+src-tauri/target/
+src-tauri/gen/
+/јț/

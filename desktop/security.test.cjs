@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
+const {createSecurity,derive,encrypt,decrypt}=require('./security.cjs'),F=require('../features-model.js');
+(async()=>{const directory=await fs.mkdtemp(path.join(os.tmpdir(),'daftar-security-'));try{
+ const s=createSecurity(directory),password='normal-test-password',panic='panic-test-password';assert.ok(await s.unlock(password));
+ const salt=require('node:crypto').randomBytes(16).toString('base64');
+ // Initial saves must use the main process salt: unlock exposes the empty envelope.
+ const initial=await s.read();const env=JSON.parse(initial);const key=await derive(password,env.salt);
+ const data=F.migrate({entries:[{id:'real-secret',kind:'credential',title:'Private',body:'secret contents',secret:'do-not-log'}],expenses:[]});await s.write(JSON.stringify(encrypt(data,key,env.salt)));
+ const configured=await s.configure({currentPassword:password,duressPassword:panic,recovery:true});assert.equal(configured.recoveryCode.length,64);
+ const raw=await s.store.read();assert.ok(!raw.includes(password)&&!raw.includes(panic)&&!raw.includes('do-not-log'));s.lock();assert.equal(await s.read(),'locked');await assert.rejects(()=>s.write(raw));
+ const fakeEnvelope=JSON.parse(await s.unlock(panic)),fakeKey=await derive(panic,fakeEnvelope.salt);assert.equal(decrypt(fakeEnvelope,fakeKey).entries.length,0);assert.equal(s.isReal(),false);await assert.rejects(()=>s.write(raw));await assert.rejects(()=>s.configure({currentPassword:password,disableDuress:true}));await assert.rejects(()=>s.restore(raw,password));
+ const fakeData=F.migrate({entries:[{id:'fake-note',kind:'note',title:'Empty note',body:'fake'}],expenses:[]});await s.write(JSON.stringify(encrypt(fakeData,fakeKey,fakeEnvelope.salt)));assert.equal(await s.store.read(),raw);s.lock();await s.unlock(password);assert.equal(s.isReal(),true);assert.equal(decrypt(JSON.parse(await s.read()),key).entries[0].id,'real-secret');
+ const request=await s.requestReset(configured.recoveryCode);await assert.rejects(()=>s.reset({token:'bad',password:'replacement-password'}));await s.reset({token:request.token,password:'replacement-password'});assert.equal(s.isReal(),false);await assert.rejects(()=>s.reset({token:request.token,password:'another-password'}));const reset=JSON.parse(await s.unlock('replacement-password'));assert.equal(decrypt(reset,await derive('replacement-password',reset.salt)).entries[0].secret,'do-not-log');assert.equal(reset.security,undefined);
+ const config2=await s.configure({currentPassword:'replacement-password',recovery:true});const req2=await s.requestReset(config2.recoveryCode),realNow=Date.now;Date.now=()=>realNow()+16*60000;try{await assert.rejects(()=>s.reset({token:req2.token,password:'expired-password'}))}finally{Date.now=realNow}
+ console.log('PASS: real/fake isolation, authenticated writes and restore, encrypted duress, recovery preservation, expiry, token single use and session invalidation');
+ }finally{if(path.dirname(directory)===os.tmpdir()&&path.basename(directory).startsWith('daftar-security-'))await fs.rm(directory,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});
