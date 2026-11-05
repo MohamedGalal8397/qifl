@@ -86,6 +86,7 @@ function packIco(images) {
   }
   fs.writeFileSync(path.join(out, 'icon.ico'), packIco(images));
   fs.writeFileSync(path.join(out, 'icon.png'), await render(large, 512));
+  fs.writeFileSync(path.join(root, 'icons', 'app-icon.png'), await render(large, 128));
   if (preview) for (const { size, png } of images) fs.writeFileSync(path.join(preview, `icon-${size}.png`), png);
   ws.close();
   console.log('Icon written:', images.map(i => i.size).join(', '));

@@ -833,3 +833,9 @@ nav {
 .gate-card .ghost:not(.language-toggle) {
   width: 100%;
 }
+img.brand-icon {
+  display: inline-block;
+  background: none;
+  border-radius: 0;
+  object-fit: contain;
+}
