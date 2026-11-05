@@ -72,6 +72,24 @@ function save() {
     .finally(() => saving--);
 }
 let gateMode = 'unlock';
+// A rough guide only. Length counts for far more than symbols.
+function passwordStrength(password) {
+  const kinds = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/].filter(r => r.test(password)).length;
+  const repeated = new Set(password).size < 5;
+  if (password.length < 10 || kinds < 2 || repeated) return 'weak';
+  return password.length >= 14 && kinds >= 3 ? 'strong' : 'fair';
+}
+const strengthLabels = { weak: 'كلمة مرور ضعيفة', fair: 'كلمة مرور مقبولة', strong: 'كلمة مرور قوية' };
+function showStrength() {
+  const meter = $('strengthMeter'),
+    password = $('password').value;
+  meter.hidden = gateMode !== 'create' || !password;
+  if (meter.hidden) return;
+  const level = passwordStrength(password);
+  meter.dataset.level = level;
+  meter.textContent = strengthLabels[level];
+}
+$('password').addEventListener('input', showStrength);
 function applyGateMode() {
   const creating = gateMode === 'create';
   $('confirmField').hidden = !creating;
@@ -79,6 +97,7 @@ function applyGateMode() {
   $('password').autocomplete = creating ? 'new-password' : 'current-password';
   $('forgotPassword').hidden = gateMode !== 'unlock';
   $('startFresh').hidden = gateMode !== 'legacy';
+  showStrength();
   $('unlockButton').textContent =
     gateMode === 'create' ? 'أنشئ دفترك ←' : gateMode === 'legacy' ? 'استورد دفترك ←' : 'افتح مساحتك ←';
   $('gateHint').textContent =
@@ -113,6 +132,14 @@ $('startFresh').onclick = () => {
   gateMode = 'create';
   applyGateMode();
 };
+// The notebook is already open here, so a failure must not undo that.
+async function offerRecoveryCode(password) {
+  try {
+    showRecoveryCode(await desktopVault.newRecoveryCode(password));
+  } catch {
+    toast('لسه ماعملتش رمز استرداد. أنشئه من إدارة البيانات.');
+  }
+}
 function enterApp(data) {
   db = data;
   VaultFeatures.migrate(db);
@@ -133,19 +160,19 @@ $('unlockForm').onsubmit = async e => {
   }
   $('unlockButton').disabled = true;
   try {
-    if (gateMode === 'create') enterApp(await desktopVault.create(password));
-    else if (gateMode === 'legacy') {
+    if (gateMode === 'create') {
+      enterApp(await desktopVault.create(password));
+      offerRecoveryCode(password);
+    } else if (gateMode === 'legacy') {
       const report = await desktopVault.importLegacy(password);
       enterApp(await desktopVault.read());
-      toast(
-        report.recoveryReset || report.duressReset
-          ? 'تم نقل دفترك. أعد إنشاء رمز الاسترداد وكلمة مرور الطوارئ من الإعدادات.'
-          : 'تم نقل دفترك بأمان.'
-      );
+      offerRecoveryCode(password);
+      toast(report.duressReset ? 'تم نقل دفترك. أعد ضبط كلمة مرور الطوارئ من الإعدادات.' : 'تم نقل دفترك بأمان.');
     } else {
       enterApp(await desktopVault.unlock(password));
-      const { recoveredFrom } = await desktopVault.status();
+      const { recoveredFrom, hasRecovery } = await desktopVault.status();
       if (recoveredFrom) toast('ملف الدفتر كان تالفًا، فاتفتح من آخر نسخة سليمة.');
+      else if (!hasRecovery) toast('لسه ماعملتش رمز استرداد. أنشئه من إدارة البيانات.');
     }
   } catch (err) {
     db = null;
@@ -285,7 +312,7 @@ function safeURL(url) {
 function entryCard(e) {
   const type = types.find(t => t[0] === e.kind),
     url = safeURL(e.url);
-  return `<article class="card ${e.kind === 'note' && e.noteType === 'task' && e.done ? 'done' : ''}"><div class="card-top"><span class="badge green">${type[1]} <span>${e.kind === 'note' ? noteTypeLabel(e.noteType) : type[2]}</span></span><span class="badge">${esc(e.environment)}</span></div><h3 data-user-content dir="auto">${e.favorite ? '☆ ' : ''}${esc(e.title)}</h3><div class="preview" data-user-content ${e.kind === 'note' && e.noteType === 'query' ? 'dir="auto"' : ''}>${e.kind === 'credential' || e.imported ? esc(tr('محتوى خاص — افتح العنصر لعرضه')) : esc(e.body.slice(0, 220) || e.url || tr('بدون تفاصيل إضافية'))}</div>${e.kind === 'meeting' ? `<p class="help">${esc(e.meetingStatus || 'PROCESSING')} | ${esc(e.meetingFrequency === 'DAILY' ? 'Daily | ' + e.meetingTime : '')}</p>` : ''}${e.date ? `<p class="help">◷ ${esc(e.date.replace('T', ' · '))}</p>` : ''}<div class="card-bottom"><span>${esc(e.updated.slice(0, 10))}</span><div class="card-actions">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">فتح ↗</a>` : ''}${e.kind === 'note' && e.noteType === 'task' ? `<button data-action="done" data-id="${esc(e.id)}">${e.done ? 'إعادة فتح' : '✓ تم'}</button>` : ''}${e.kind === 'note' && e.noteType === 'query' ? `<button data-history="${esc(e.id)}">History</button>` : ''}<button data-action="edit" data-id="${esc(e.id)}">عرض / تعديل</button><button class="danger" data-action="delete" data-id="${esc(e.id)}" aria-label="حذف">×</button></div></div></article>`;
+  return `<article class="card ${e.kind === 'note' && e.noteType === 'task' && e.done ? 'done' : ''}"><div class="card-top"><span class="badge green">${type[1]} <span>${e.kind === 'note' ? noteTypeLabel(e.noteType) : type[2]}</span></span><span class="badge">${esc(e.environment)}</span></div><h3 data-user-content dir="auto">${e.favorite ? '☆ ' : ''}${esc(e.title)}</h3><div class="preview" data-user-content ${e.kind === 'note' && e.noteType === 'query' ? 'dir="auto"' : ''}>${e.kind === 'credential' || e.imported ? esc(tr('محتوى خاص — افتح العنصر لعرضه')) : esc(e.body.slice(0, 220) || e.url || tr('بدون تفاصيل إضافية'))}</div>${e.kind === 'meeting' ? `<p class="help">${esc(e.meetingStatus || 'PROCESSING')} | ${esc(e.meetingFrequency === 'DAILY' ? 'Daily | ' + e.meetingTime : '')}</p>` : ''}${e.date ? `<p class="help">◷ ${esc(e.date.replace('T', ' · '))}</p>` : ''}<div class="card-bottom"><span>${esc(e.updated.slice(0, 10))}</span><div class="card-actions">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">فتح ↗</a>` : ''}${e.kind === 'note' && e.noteType === 'task' ? `<button data-action="done" data-id="${esc(e.id)}">${e.done ? 'إعادة فتح' : '✓ تم'}</button>` : ''}${e.kind === 'note' && e.noteType === 'query' ? `<button data-history="${esc(e.id)}">History</button>` : ''}${e.kind === 'credential' && e.secret ? `<button data-copy="${esc(e.id)}">نسخ كلمة المرور</button>` : ''}<button data-action="edit" data-id="${esc(e.id)}">عرض / تعديل</button><button class="danger" data-action="delete" data-id="${esc(e.id)}" aria-label="حذف">×</button></div></div></article>`;
 }
 function expenseCard(e) {
   return `<article class="card"><div class="card-top"><span class="badge">${esc(e.category)}</span><span class="badge ${e.isPaid ? 'green' : 'red'}">${e.isPaid ? '✓ مدفوع' : e.date < localDate() ? 'متأخر' : 'مطلوب'}</span></div><h3 data-user-content dir="auto">${esc(e.title)}</h3><div class="amount">${fmtAmount(e.amount)} <small>${esc(e.currency)}</small></div><p class="help">${esc(e.date)} · <span>${{ once: 'مرة واحدة', monthly: 'شهري', yearly: 'سنوي' }[e.repeat]}</span></p><div class="preview" data-user-content dir="auto">${esc(e.note)}</div><div class="card-bottom"><div class="card-actions"><button data-action="pay" data-id="${esc(e.id)}" data-date="${e.date}">${e.isPaid ? 'إلغاء الدفع' : '✓ تسجيل الدفع'}</button><button data-action="editExpense" data-id="${esc(e.id)}">تعديل</button><button class="danger" data-action="deleteExpense" data-id="${esc(e.id)}">حذف</button></div></div></article>`;
@@ -337,7 +364,10 @@ function openExpense(id) {
 $('add').onclick = () => (view === 'expenses' ? openExpense() : openEntry());
 $('quickNote').onclick = () => openEntry(null, 'note');
 document.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => $(b.dataset.close).close()));
-$('editor').addEventListener('close', () => $('entryForm').reset());
+// The close event arrives late; it must not wipe a form that has already been reopened.
+$('editor').addEventListener('close', () => {
+  if (!$('editor').open) $('entryForm').reset();
+});
 let commitQueue = Promise.resolve();
 function commit(change, dialog) {
   const task = commitQueue.then(async () => {
@@ -465,7 +495,10 @@ $('list').onclick = async event => {
     b.disabled = false;
   }
 };
-$('settings').onclick = () => $('dataDialog').showModal();
+$('settings').onclick = () => {
+  $('autoLock').value = String(db.settings.autoLockMinutes ?? 5);
+  $('dataDialog').showModal();
+};
 $('export').onclick = async () => {
   try {
     await writeQueue;

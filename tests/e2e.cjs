@@ -65,12 +65,14 @@ async function connect(match) {
   return { run, send, close: () => ws.close() };
 }
 
-async function launch(dataDir, legacyFile) {
+async function launch(dataDir, legacyFile, autoLockSeconds) {
   const env = {
     ...process.env,
     DAFTAR_DATA_DIR: dataDir,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-gpu`,
-    WEBVIEW2_USER_DATA_FOLDER: path.join(dataDir, '..', 'webview')
+    WEBVIEW2_USER_DATA_FOLDER: path.join(dataDir, '..', 'webview'),
+    DAFTAR_CLIPBOARD_SECONDS: '2',
+    ...(autoLockSeconds ? { DAFTAR_AUTOLOCK_SECONDS: String(autoLockSeconds) } : {})
   };
   if (legacyFile) env.DAFTAR_LEGACY_FILE = legacyFile;
   else delete env.DAFTAR_LEGACY_FILE;
@@ -107,9 +109,27 @@ async function addNote(page, title) {
     $('entryForm').requestSubmit($('entryForm').querySelector('.primary'))})()`);
   await poll(() => page.run(`db.entries.some(e=>e.title===${JSON.stringify(title)}) && !$('editor').open`), 'note');
 }
+const ackRecovery = async page => {
+  await poll(() => page.run(`!!document.querySelector('[data-recovery-done]')`), 'recovery dialog');
+  await page.run(`document.querySelector('[data-recovery-saved]').click();document.querySelector('[data-recovery-done]').click()`);
+};
+const clipboardText = () => {
+  try {
+    return execFileSync('powershell', ['-NoProfile', '-Command', 'Get-Clipboard -Raw']).toString().trim();
+  } catch {
+    return '';
+  }
+};
 const hasNote = (page, title) => page.run(`db.entries.some(e=>e.title===${JSON.stringify(title)})`);
 
 (async () => {
+  const clipboardBefore = clipboardText();
+  process.on('exit', () => {
+    if (clipboardBefore)
+      try {
+        execFileSync('clip', { input: clipboardBefore });
+      } catch {}
+  });
   assert.ok(fs.existsSync(exe), 'Run "cargo build" in src-tauri first.');
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'daftar-e2e-'));
   const data = path.join(base, 'data'),
@@ -123,9 +143,21 @@ const hasNote = (page, title) => page.run(`db.entries.some(e=>e.title===${JSON.s
     await submitGate(page, PASSWORD, 'different-password');
     await poll(() => page.run(`!!$('gateError').textContent`), 'mismatch error');
     check('mismatch creates nothing', !fs.existsSync(vaultFile));
+    await page.run(`(()=>{$('password').value='abc';$('password').dispatchEvent(new Event('input'))})()`);
+    check('weak password is flagged', (await page.run(`$('strengthMeter').dataset.level`)) === 'weak');
+    await page.run(`(()=>{$('password').value='Long-Enough-Pass-2026';$('password').dispatchEvent(new Event('input'))})()`);
+    check('strong password is recognized', (await page.run(`$('strengthMeter').dataset.level`)) === 'strong');
     await submitGate(page, PASSWORD, PASSWORD);
     await unlocked(page);
     check('vault created', fs.existsSync(vaultFile));
+
+    // First run stays on the recovery code until the user confirms saving it.
+    await poll(() => page.run(`!!document.querySelector('[data-recovery-done]')`), 'first-run recovery code');
+    check('recovery step cannot be skipped', await page.run(`document.querySelector('[data-recovery-done]').disabled`));
+    const firstCode = await page.run(`document.querySelector('dialog[open] textarea[readonly]').value`);
+    check('recovery code looks right', /^[A-Z2-7]{4}(-[A-Z2-7]{4}){7}$/.test(firstCode));
+    await page.run(`document.querySelector('dialog[open]').dispatchEvent(new Event('cancel',{cancelable:true}))`);
+    await ackRecovery(page);
 
     // The strict content policy is really active.
     check(
@@ -168,13 +200,14 @@ const hasNote = (page, title) => page.run(`db.entries.some(e=>e.title===${JSON.s
     await fillDialog(page, { password: NEXT_PASSWORD });
     await poll(() => page.run(`!!document.querySelector('dialog[open] textarea[readonly]')`), 'recovery code');
     const code = await page.run(`document.querySelector('dialog[open] textarea[readonly]').value`);
-    await page.run(`document.querySelector('dialog[open] button').click();$('dataDialog').close()`);
+    await ackRecovery(page);
+    await page.run(`$('dataDialog').close()`);
     await lock(page);
     await page.run(`$('forgotPassword').click()`);
     await fillDialog(page, { code, password: PASSWORD, confirm: PASSWORD });
     await poll(() => page.run(`!!document.querySelector('dialog[open] textarea[readonly]')`), 'fresh code');
     check('recovery issues a new code', (await page.run(`document.querySelector('dialog[open] textarea[readonly]').value`)) !== code);
-    await page.run(`document.querySelector('dialog[open] button').click()`);
+    await ackRecovery(page);
     await pause(600);
     await poll(() => page.run(`!$('unlockButton').disabled`), 'reload after recovery');
     await submitGate(page, PASSWORD);
@@ -204,6 +237,40 @@ const hasNote = (page, title) => page.run(`db.entries.some(e=>e.title===${JSON.s
     await poll(() => page.run(`$('editor').open && $('secret').value==='hunter2'`), 'revealed production');
     await page.run(`$('editor').close()`);
 
+    // A saved password can be seen, copied, and leaves the clipboard on its own.
+    await page.run(`(async()=>{view='credential';render();await openEntry(null,'credential');$('title').value='Daily mail';$('username').value='me';$('environment').value='Personal';$('generateSecret').click()})()`);
+    await poll(() => page.run(`$('secret').value.length===20`), 'generated password').catch(async error => {
+      console.error(await page.run(`JSON.stringify({db:!!db,gate:!$('gate').hidden,editor:$('editor').open,kind:$('kind').value,len:$('secret').value.length,type:$('secret').type,toast:$('toast').textContent,dialogs:[...document.querySelectorAll('dialog[open]')].map(d=>d.id||d.textContent.slice(0,40))})`));
+      throw error;
+    });
+    check('generated password is shown', (await page.run(`$('secret').type`)) === 'text');
+    const generated = await page.run(`$('secret').value`);
+    await page.run(`$('revealSecret').click()`);
+    check('password can be hidden again', (await page.run(`$('secret').type`)) === 'password');
+    await page.run(`$('entryForm').requestSubmit($('entryForm').querySelector('.primary'))`);
+    await poll(() => page.run(`db.entries.some(e=>e.title==='Daily mail') && !$('editor').open`), 'saved credential');
+    await page.run(`document.querySelector('[data-copy]').click()`);
+    await poll(() => clipboardText() === generated, 'password on the clipboard', 20);
+    check('card copies the password');
+    await poll(() => clipboardText() !== generated, 'clipboard cleared', 40);
+    check('clipboard clears itself');
+
+    // The windows stay inside the app.
+    await page.run(`(()=>{location.href='https://example.com/'})()`);
+    await pause(500);
+    check('navigation away is refused', (await page.run(`location.host`)) === 'tauri.localhost');
+    check(
+      'network requests are refused',
+      await page.run(`fetch('https://example.com/').then(()=>false,()=>true)`)
+    );
+    await page.run(`view='scratchpad';render();openScratchWindow()`);
+    const limited = await connect('scratchpad.html');
+    check(
+      'scratchpad window cannot read the notebook',
+      (await limited.run(`window.__TAURI__.core.invoke('read').then(()=>'',e=>String(e))`)) === 'forbidden'
+    );
+    limited.close();
+
     await page.run(`document.querySelector('.language-toggle').click()`);
     check('language switches direction', (await page.run(`document.documentElement.dir`)) === 'ltr');
     await page.run(`document.querySelector('.language-toggle').click()`);
@@ -222,8 +289,25 @@ const hasNote = (page, title) => page.run(`db.entries.some(e=>e.title===${JSON.s
     check('old notebook is offered', await page.run(`gateMode==='legacy' && !$('startFresh').hidden`));
     await submitGate(page, 'fixture-password');
     await unlocked(page);
+    await ackRecovery(page);
     check('old data imported', await hasNote(page, 'ملاحظة عربية'));
     check('old file untouched', fs.readFileSync(legacy, 'utf8') === before);
+    page.close();
+    quit();
+    await pause(800);
+
+    // Left alone, the app locks itself, and using it holds that off.
+    page = await launch(path.join(base, 'data3'), null, 12);
+    await submitGate(page, PASSWORD, PASSWORD);
+    await unlocked(page);
+    await ackRecovery(page);
+    for (let i = 0; i < 15; i++) {
+      await page.run(`window.__TAURI__.core.invoke('touch')`);
+      await pause(1000);
+    }
+    check('using the app holds off auto-lock', await page.run(`!!db`));
+    await poll(() => page.run(`!db && !$('gate').hidden`), 'auto-lock', 150);
+    check('idle app locks itself');
     page.close();
     quit();
     console.log(`PASS: ${checks} end-to-end checks on the real app`);

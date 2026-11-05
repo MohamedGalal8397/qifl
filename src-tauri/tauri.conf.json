@@ -19,7 +19,8 @@
         "height": 900,
         "minWidth": 480,
         "minHeight": 650,
-        "additionalBrowserArgs": "--disable-gpu --disable-software-rasterizer --disable-extensions --disable-background-networking --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AutofillServerCommunication,OptimizationHints,Translate"
+        "additionalBrowserArgs": "--disable-gpu --disable-software-rasterizer --disable-extensions --disable-background-networking --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AutofillServerCommunication,OptimizationHints,Translate",
+        "create": false
       },
       {
         "label": "scratch",

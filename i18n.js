@@ -1,5 +1,15 @@
 'use strict';
 const translations = {
+  "كلمة مرور ضعيفة": "Weak password",
+  "كلمة مرور مقبولة": "Fair password",
+  "كلمة مرور قوية": "Strong password",
+  "نسخ": "Copy",
+  "إظهار": "Show",
+  "إخفاء": "Hide",
+  "توليد": "Generate",
+  "نسخ كلمة المرور": "Copy password",
+  "تم نقل دفترك. أعد ضبط كلمة مرور الطوارئ من الإعدادات.": "Your notebook moved over. Set your duress password again in settings.",
+  "لسه ماعملتش رمز استرداد. أنشئه من إدارة البيانات.": "You have no recovery code yet. Create one in Manage data.",
   "تأكيد كلمة المرور": "Confirm password",
   "أنشئ دفترك ←": "Create your notebook →",
   "استورد دفترك ←": "Import your notebook →",
@@ -215,6 +225,15 @@ const translations = {
   عنصر: 'items'
 };
 const featureTranslations = {
+  "Lock automatically after": "القفل التلقائي بعد",
+  "1 minute": "دقيقة واحدة",
+  "5 minutes": "٥ دقايق",
+  "15 minutes": "١٥ دقيقة",
+  "30 minutes": "٣٠ دقيقة",
+  "Never": "أبدًا",
+  "Copy": "نسخ",
+  "I saved this code": "حفظت الرمز ده",
+  "Continue": "متابعة",
   "Wrong password. Check it and try again.": "كلمة المرور غير صحيحة. راجعها وحاول تاني.",
   "Too many attempts. Wait a little and try again.": "محاولات كتير. استنى شوية وحاول تاني.",
   "The notebook is locked.": "الدفتر مقفول.",

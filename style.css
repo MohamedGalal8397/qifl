@@ -839,3 +839,35 @@ img.brand-icon {
   border-radius: 0;
   object-fit: contain;
 }
+.field-row {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+.field-row input {
+  flex: 1;
+  min-width: 0;
+}
+.field-row button {
+  padding: 6px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.strength {
+  font-size: 12px;
+  margin: 8px 0 0;
+}
+.strength[data-level='weak'] {
+  color: #b54f4f;
+}
+.strength[data-level='fair'] {
+  color: #9a6a12;
+}
+.strength[data-level='strong'] {
+  color: var(--green);
+}
+.recovery-code {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 15px;
+  text-align: center;
+}

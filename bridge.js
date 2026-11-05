@@ -46,6 +46,8 @@
     disableDuress: password => call('disable_duress', { password }),
     exportBackup: (password, code, name) => call('export_backup', { password, code, name }),
     restore: (text, password, current) => call('restore', { text, password, current }),
+    copySecret: value => call('copy_secret', { value }),
+    generatePassword: length => call('generate_password', { length }),
     openFolder: () => call('open_folder'),
     openUrl: url => call('open_url', { url }),
     openScratch: id => call('scratch_open', { id }),
@@ -67,6 +69,31 @@
     onSelect: callback => listen('scratch:select', event => callback(event.payload)),
     onClosing: callback => listen('scratch:closing', callback)
   };
+
+  // Anything the user does here postpones auto-lock. Reported at most every 15 seconds.
+  let lastTouch = 0;
+  const activity = () => {
+    if (Date.now() - lastTouch < 15000) return;
+    lastTouch = Date.now();
+    call('touch').catch(() => {});
+  };
+  for (const name of ['pointerdown', 'pointermove', 'keydown', 'wheel'])
+    window.addEventListener(name, activity, { capture: true, passive: true });
+
+  // This is an app, not a browser page: no reload, source view, print or developer shortcuts.
+  document.addEventListener('keydown', event => {
+    const key = event.key.toLowerCase(),
+      ctrl = event.ctrlKey || event.metaKey;
+    const blocked =
+      key === 'f5' ||
+      key === 'f12' ||
+      (ctrl && ['r', 'u', 'p', 'g', 'j'].includes(key)) ||
+      (ctrl && event.shiftKey && ['i', 'c'].includes(key));
+    if (blocked) event.preventDefault();
+  });
+  document.addEventListener('contextmenu', event => {
+    if (!event.target.closest?.('input, textarea')) event.preventDefault();
+  });
 
   // Links always open in the user's own browser, never inside the app.
   document.addEventListener('click', event => {

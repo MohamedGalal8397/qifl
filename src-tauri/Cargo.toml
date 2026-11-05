@@ -15,6 +15,10 @@ tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 daftar-core = { path = "core" }
+arboard = { version = "3", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops"] }
 
 [profile.release]
 codegen-units = 1

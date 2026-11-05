@@ -6,7 +6,7 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use hmac::{Hmac, Mac};
-use rand::RngCore;
+use rand::{Rng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::Sha256;
@@ -171,6 +171,20 @@ pub fn base32_decode(text: &str) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// A random password with every character class, leaving out look-alikes such as 0/O and l/1.
+pub fn generate_password(length: usize) -> String {
+    const SETS: [&[u8]; 4] = [b"abcdefghijkmnpqrstuvwxyz", b"ABCDEFGHJKLMNPQRSTUVWXYZ", b"23456789", b"!@#$%^&*-_=+?"];
+    let length = length.clamp(12, 64);
+    let all: Vec<u8> = SETS.concat();
+    let mut rng = rand::rngs::OsRng;
+    loop {
+        let bytes: Vec<u8> = (0..length).map(|_| all[rng.gen_range(0..all.len())]).collect();
+        if SETS.iter().all(|set| bytes.iter().any(|b| set.contains(b))) {
+            return String::from_utf8(bytes).expect("ASCII by construction");
+        }
+    }
+}
+
 /// A recovery code: 160 random bits, shown in groups of four characters.
 pub fn new_recovery_code() -> String {
     let mut bytes = [0u8; 20];
@@ -277,6 +291,19 @@ mod tests {
         assert_eq!(base32_encode(b"foobar"), "MZXW6YTBOI");
         assert_eq!(base32_decode("MZXW6YTBOI").unwrap(), b"foobar");
         assert!(base32_decode("not-valid-1").is_err());
+    }
+
+    #[test]
+    fn generated_passwords_are_strong_and_unique() {
+        let first = generate_password(20);
+        assert_eq!(first.len(), 20);
+        assert_ne!(first, generate_password(20));
+        assert!(first.chars().any(|c| c.is_ascii_lowercase()));
+        assert!(first.chars().any(|c| c.is_ascii_uppercase()));
+        assert!(first.chars().any(|c| c.is_ascii_digit()));
+        assert!(first.chars().any(|c| !c.is_ascii_alphanumeric()));
+        assert_eq!(generate_password(3).len(), 12, "too-short requests are raised");
+        assert!(!generate_password(64).contains(['0', 'O', 'l', '1', 'I']));
     }
 
     #[test]

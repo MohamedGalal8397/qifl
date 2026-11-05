@@ -414,14 +414,23 @@ $('list').addEventListener('click', e => {
 });
 $('dataDialog').insertAdjacentHTML(
   'beforeend',
-  '<h3>Security</h3><div class="modal-actions"><button id="changePassword" type="button">Change password</button><button id="recoverySettings" type="button">Recovery code</button><button id="duressSettings" type="button">Duress password</button></div><p>Recovery works only if you create a recovery code before losing your password. Keep it outside this notebook.</p>'
+  '<h3>Security</h3><div class="modal-actions"><button id="changePassword" type="button">Change password</button><button id="recoverySettings" type="button">Recovery code</button><button id="duressSettings" type="button">Duress password</button></div><label>Lock automatically after<select id="autoLock"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="0">Never</option></select></label><p>Recovery works only if you create a recovery code before losing your password. Keep it outside this notebook.</p>'
 );
+$('autoLock').onchange = event =>
+  commit(() => {
+    db.settings.autoLockMinutes = Number(event.target.value);
+  });
+// Stays open until the user confirms, because the code is never shown again.
 function showRecoveryCode(code, onDone) {
   const dialog = el(
     'dialog',
-    `<h2>Save your recovery code</h2><p>This is the only way back in if you forget your password. It is shown once. Keep it somewhere safe, outside this app.</p><textarea readonly rows="2" dir="ltr" aria-label="Recovery code">${esc(code)}</textarea><button class="primary">I've saved it</button>`
+    `<h2>Save your recovery code</h2><p>This is the only way back in if you forget your password. It is shown once. Keep it somewhere safe, outside this app.</p><textarea class="recovery-code" readonly rows="2" dir="ltr" aria-label="Recovery code">${esc(code)}</textarea><div class="modal-actions"><button type="button" data-recovery-copy class="ghost">Copy</button></div><label class="checkbox"><input type="checkbox" data-recovery-saved> I saved this code</label><div class="modal-actions"><button type="button" data-recovery-done class="primary" disabled>Continue</button></div>`
   );
-  dialog.querySelector('button').onclick = () => dialog.close();
+  const done = dialog.querySelector('[data-recovery-done]');
+  dialog.addEventListener('cancel', event => event.preventDefault());
+  dialog.querySelector('[data-recovery-saved]').onchange = event => (done.disabled = !event.target.checked);
+  dialog.querySelector('[data-recovery-copy]').onclick = () => copySecret(code);
+  done.onclick = () => dialog.close();
   dialog.onclose = () => {
     dialog.remove();
     onDone?.();

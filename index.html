@@ -28,6 +28,7 @@
               placeholder="٨ أحرف على الأقل" /></label
           ><label id="confirmField" hidden
             >تأكيد كلمة المرور<input id="confirmPassword" type="password" minlength="8" autocomplete="new-password" /></label
+          ><p id="strengthMeter" class="strength" aria-live="polite" hidden></p
           ><button class="primary" id="unlockButton">افتح مساحتك ←</button>
           <p id="gateError" role="alert"></p>
         </form>
@@ -161,9 +162,27 @@
           ><label class="full" id="urlField"
             >الرابط<input id="url" type="url" placeholder="https://" dir="ltr" /></label
           ><label id="usernameField"
-            >اسم المستخدم / البريد<input id="username" autocomplete="off" dir="ltr" /></label
+            >اسم المستخدم / البريد<span class="field-row"
+              ><input id="username" autocomplete="off" spellcheck="false" dir="ltr" /><button
+                type="button"
+                id="copyUsername"
+                class="ghost"
+              >
+                نسخ
+              </button></span
+            ></label
           ><label id="secretField"
-            >كلمة المرور<input id="secret" type="password" autocomplete="new-password" dir="ltr" /></label
+            >كلمة المرور<span class="field-row"
+              ><input id="secret" type="password" autocomplete="new-password" spellcheck="false" dir="ltr" /><button
+                type="button"
+                id="revealSecret"
+                class="ghost"
+              >
+                إظهار
+              </button
+              ><button type="button" id="copySecret" class="ghost">نسخ</button
+              ><button type="button" id="generateSecret" class="ghost">توليد</button></span
+            ></label
           ><label id="meetingFrequencyField"
             >Frequency<select id="meetingFrequency">
               <option value="ONCE">One time</option>

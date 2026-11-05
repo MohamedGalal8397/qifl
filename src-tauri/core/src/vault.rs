@@ -371,6 +371,13 @@ impl Vault {
         Ok(code)
     }
 
+    /// Inactivity limit for the open notebook, or None when locked or turned off.
+    pub fn auto_lock_minutes(&self) -> Option<u64> {
+        let session = self.session.as_ref()?;
+        let minutes = session.data.pointer("/settings/autoLockMinutes").and_then(Value::as_u64);
+        Some(minutes.unwrap_or(model::AUTO_LOCK_DEFAULT)).filter(|m| *m > 0)
+    }
+
     pub fn has_recovery(&self) -> bool {
         self.main.load().ok().flatten().and_then(|l| serde_json::from_str::<Envelope>(&l.text).ok()).is_some_and(|e| e.recovery.is_some())
     }
@@ -763,6 +770,19 @@ mod tests {
         assert!(matches!(vault.unlock(PASSWORD), Err(Error::RateLimited)));
         fx.advance(31_000);
         vault.unlock(PASSWORD).unwrap();
+    }
+
+    #[test]
+    fn auto_lock_defaults_on_and_can_be_turned_off() {
+        let fx = Fixture::new();
+        let mut vault = fx.vault();
+        assert_eq!(vault.auto_lock_minutes(), None);
+        vault.create(PASSWORD).unwrap();
+        assert_eq!(vault.auto_lock_minutes(), Some(model::AUTO_LOCK_DEFAULT));
+        let mut view = vault.public().unwrap();
+        view["settings"]["autoLockMinutes"] = json!(0);
+        vault.save(view, &HashMap::new()).unwrap();
+        assert_eq!(vault.auto_lock_minutes(), None);
     }
 
     #[test]

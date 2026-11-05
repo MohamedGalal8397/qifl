@@ -18,6 +18,9 @@ const ENTRY_KINDS: [&str; 7] = ["link", "credential", "meeting", "note", "query"
 const SENSITIVE: [&str; 4] = ["secret", "body", "username", "url"];
 const HIDDEN_IN_AUDIT: [&str; 7] = ["secret", "body", "username", "url", "title", "note", "notes"];
 
+/// Minutes of inactivity before locking; zero turns it off.
+pub const AUTO_LOCK_CHOICES: [u64; 5] = [0, 1, 5, 15, 30];
+pub const AUTO_LOCK_DEFAULT: u64 = 5;
 /// Audit rows kept. Older rows are dropped so the log can never block saving.
 pub const MAX_AUDIT: usize = 5_000;
 /// Saved versions kept for each query.
@@ -124,6 +127,11 @@ pub fn validate(data: &mut Value) -> Result<()> {
     let mode = data.pointer("/settings/defaultPrivacyMode").and_then(Value::as_str).unwrap_or("");
     if !PRIVACY_MODES.contains(&mode) {
         return Err(invalid("Invalid privacy preference"));
+    }
+    if let Some(minutes) = data.pointer("/settings/autoLockMinutes") {
+        if !minutes.as_u64().is_some_and(|m| AUTO_LOCK_CHOICES.contains(&m)) {
+            return Err(invalid("Invalid auto-lock setting"));
+        }
     }
     for key in ["entries", "expenses"].into_iter().chain(COLLECTIONS) {
         let list = data.get(key).and_then(Value::as_array).ok_or_else(|| invalid("Invalid collection"))?;
@@ -586,6 +594,15 @@ mod tests {
             data[key] = json!([bad]);
             assert!(validate(&mut data).is_err(), "{key} accepted a bad record");
         }
+    }
+
+    #[test]
+    fn auto_lock_setting_must_be_a_known_choice() {
+        let mut data = empty_notebook();
+        data["settings"]["autoLockMinutes"] = json!(15);
+        validate(&mut data).unwrap();
+        data["settings"]["autoLockMinutes"] = json!(100000);
+        assert!(validate(&mut data).is_err());
     }
 
     #[test]

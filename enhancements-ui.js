@@ -40,7 +40,36 @@ const wipeCredential = () => {
   for (const id of Object.keys(credentialTokens)) delete credentialTokens[id];
   $('entryForm').reset();
 };
-$('editor').addEventListener('close', wipeCredential);
+$('editor').addEventListener('close', () => {
+  if (!$('editor').open) wipeCredential();
+});
+async function copySecret(value) {
+  if (!value) return;
+  try {
+    const { seconds } = await desktopVault.copySecret(value);
+    toast(language === 'en' ? `Copied. It will be cleared in ${seconds} seconds.` : `اتنسخ، وهيتمسح بعد ${seconds} ثانية.`);
+  } catch (error) {
+    toast(errorText(error.message));
+  }
+}
+function setSecretVisible(visible) {
+  $('secret').type = visible ? 'text' : 'password';
+  $('revealSecret').textContent = visible ? 'إخفاء' : 'إظهار';
+}
+$('revealSecret').onclick = () => setSecretVisible($('secret').type === 'password');
+$('copySecret').onclick = () => copySecret($('secret').value);
+$('copyUsername').onclick = () => copySecret($('username').value);
+$('generateSecret').onclick = async () => {
+  $('secret').value = await desktopVault.generatePassword(20);
+  setSecretVisible(true);
+};
+$('editor').addEventListener('close', () => {
+  if (!$('editor').open) setSecretVisible(false);
+});
+$('list').addEventListener('click', event => {
+  const button = event.target.closest('[data-copy]');
+  if (button) copySecret(db.entries.find(e => e.id === button.dataset.copy)?.secret);
+});
 async function refreshFromVault() {
   if (!db) return;
   db = await desktopVault.read();
