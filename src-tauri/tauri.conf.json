@@ -11,7 +11,27 @@
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "label": "main", "title": "Daftar", "width": 1320, "height": 900, "minWidth": 480, "minHeight": 650 }
+      {
+        "label": "main",
+        "title": "Daftar",
+        "url": "index.html",
+        "width": 1320,
+        "height": 900,
+        "minWidth": 480,
+        "minHeight": 650,
+        "additionalBrowserArgs": "--disable-gpu --disable-software-rasterizer --disable-extensions --disable-background-networking --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AutofillServerCommunication,OptimizationHints,Translate"
+      },
+      {
+        "label": "scratch",
+        "title": "Daftar Scratchpad",
+        "url": "scratchpad.html",
+        "width": 1120,
+        "height": 850,
+        "minWidth": 320,
+        "minHeight": 320,
+        "create": false,
+        "additionalBrowserArgs": "--disable-gpu --disable-software-rasterizer --disable-extensions --disable-background-networking --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AutofillServerCommunication,OptimizationHints,Translate"
+      }
     ],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -20,11 +40,25 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper" },
-      "nsis": { "installMode": "currentUser", "languages": ["Arabic", "English"], "displayLanguageSelector": true }
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "Arabic",
+          "English"
+        ],
+        "displayLanguageSelector": true
+      }
     }
   }
 }

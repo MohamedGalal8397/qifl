@@ -6,12 +6,14 @@
 
 | | |
 |---|---|
-| **المرحلة الحالية** | المرحلة 1 |
-| **الخطوة الجاية** | S1.1 (محتاج أداة build) ثم المرحلة 2 |
-| **مستني قرار من Mohamed** | أداة الـ build، راجع **العائق الحالي** |
+| **المرحلة الحالية** | المرحلة 2 |
+| **الخطوة الجاية** | S2.4 ثم S2.1 |
+| **مستني قرار من Mohamed** | لا |
 | **آخر تحديث** | 2026-11-05 |
 
 ### العائق الحالي
+**اتحل في 2026-11-05: MSVC Build Tools اتثبتت.** الـ toolchain الافتراضي بقى `stable-x86_64-pc-windows-msvc`، و`~/.daftar-toolchain` مش محتاجينه تاني. النص اللي تحت للتوثيق.
+
 بناء الـ exe النهائي محتاج أداة `windres` عشان يضيف الأيقونة والـ manifest، وده غير موجود في أدوات Rust الرسمية. تنزيل MinGW من GitHub اترفض من طبقة الصلاحيات، فمحتاج واحد من الحلين من Mohamed:
 - **MSVC Build Tools (مقترح):** الطريق الرسمي لـ Tauri، بس محتاج Admin وعدة GB.
 - **MinGW:** فولدر portable من غير Admin، بس لازم موافقة صريحة على تنزيله من winlibs.
@@ -38,11 +40,12 @@ cd src-tauri && cargo test -p daftar-core
 |---|---|---|
 | الحجم على الديسك | 367MB | أقل من 20MB |
 | الـ installer | مفيش | أقل من 15MB |
-| الرام بعد الفتح (working set) | 328MB في 4 processes | أقل من 180MB |
+| الرام private (الفعلية) | 206MB | أقل من 150MB |
+| الرام working set (مجموع الـ processes) | 328MB | للمتابعة فقط |
 | محتاج Admin؟ | — | لا |
 | اتصال بالإنترنت | لا | لا، إلا لو الميزة اتطلبت صراحة |
 
-> الرام بتتقاس لكل الـ processes بما فيها WebView2، عشان الرقم يبقى صادق.
+> الرام بتتقاس لكل الـ processes بما فيها WebView2. الهدف القديم كان working set أقل من 180MB، واتغير بعد القياس: مجموع الـ working set بيعد ذاكرة WebView2 المشتركة أكتر من مرة، وبيفضل حوالي 360MB مهما عملنا. أول قياس لـ Tauri على شاشة القفل: exe بـ 3MB، و110MB private مع `--disable-gpu`.
 
 ## القرارات
 
@@ -114,8 +117,7 @@ Mohamed اختار Authenticator + QR، بشرط إن الداتا تفتح عا
 > git بيرفض الفولدر لأن مالكه حساب `CodexSandboxOffline`. الأوامر بتتنفذ بـ `git -c safe.directory=<المسار>` من غير تغيير الإعدادات العامة.
 
 ### المرحلة 1: نواة Tauri + Rust *(بعد D1)*
-- [!] **S1.1** تثبيت Rust وعمل `src-tauri/`، ونافذة تفتح الواجهة الحالية. *نجاح: `cargo build` ينجح والنافذة تظهر.*
-  - Rust اتثبت وهيكل Tauri اتعمل. واقف عند الـ build: toolchain الـ GNU محتاج `windres`، أو MSVC Build Tools. راجع **العائق الحالي**.
+- [x] **S1.1** تثبيت Rust وعمل `src-tauri/`، ونافذة تفتح الواجهة الحالية. *نجاح: `cargo build` ينجح والنافذة تظهر.*
 - [x] **S1.2** `crypto.rs`: Argon2id و AES-GCM و wrap/unwrap و AAD و zeroize. *نجاح: unit tests، ومنها رفض العبث بالـ header.*
 - [x] **S1.3** `storage.rs`: مسارات، كتابة atomic، حد حجم، واسترجاع من backup لو الملف باظ. *نجاح: اختبار فشل في نص الكتابة مايبوظش الملف.*
 - [x] **S1.4** `model.rs`: نقل validate و migrate و track و merge و scratchChange. *نجاح: نفس حالات `features.test.cjs`.*
