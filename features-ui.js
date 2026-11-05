@@ -200,95 +200,6 @@ function renderFeature() {
             : selectedScratch.delete(input.dataset.selectScratch))
     );
 }
-const scratchDialog = el(
-  'dialog',
-  '<form method="dialog"><div class="modal-heading"><h2>Scratchpad</h2><button value="close">Close</button></div></form><label>Folder<select id="scratchFolder"></select></label><label>Quick notes<textarea id="scratchBody" rows="14" dir="auto" placeholder="Write or paste anything…"></textarea></label><p id="scratchSave" role="status">Saved</p><button id="scratchRetry" type="button">Retry save</button>'
-);
-let scratchId = null,
-  scratchTimer = null,
-  scratchDirty = false,
-  scratchRevision = 0;
-async function flushScratch() {
-  clearTimeout(scratchTimer);
-  if (!scratchDirty || !scratchId || !db) return;
-  const id = scratchId,
-    body = $('scratchBody').value,
-    folderId = $('scratchFolder').value,
-    revision = scratchRevision;
-  $('scratchSave').textContent = 'Saving…';
-  const ok = await commit(() => {
-    const entry = db.scratchpads.find(e => e.id === id);
-    if (!entry) throw Error('Missing scratchpad');
-    Object.assign(entry, { body, folderId, updated: new Date().toISOString() });
-  });
-  if (revision === scratchRevision) {
-    scratchDirty = !ok;
-    $('scratchSave').textContent = ok
-      ? 'Saved'
-      : 'Failed to save — your draft is still here. Retry before closing.';
-  }
-  return ok && !scratchDirty;
-}
-function scratchEdit(id) {
-  scratchId = id;
-  const e = db.scratchpads.find(e => e.id === id);
-  $('scratchBody').value = e.body;
-  $('scratchFolder').innerHTML = options(db.scratchFolders, e.folderId);
-  $('scratchSave').textContent = 'Saved';
-  scratchDirty = false;
-  scratchDialog.showModal();
-  $('scratchBody').focus();
-}
-async function newScratch() {
-  const id = crypto.randomUUID();
-  if (
-    await commit(() =>
-      db.scratchpads.push({
-        id,
-        body: '',
-        folderId: folderFilter,
-        createdAt: new Date().toISOString(),
-        updated: new Date().toISOString()
-      })
-    )
-  )
-    scratchEdit(id);
-}
-for (const id of ['scratchBody', 'scratchFolder'])
-  $(id).oninput = () => {
-    scratchDirty = true;
-    scratchRevision++;
-    $('scratchSave').textContent = 'Saving…';
-    clearTimeout(scratchTimer);
-    scratchTimer = setTimeout(flushScratch, 400);
-  };
-$('scratchRetry').onclick = flushScratch;
-scratchDialog.addEventListener('cancel', e => {
-  if (scratchDirty) {
-    e.preventDefault();
-    flushScratch();
-  }
-});
-scratchDialog.querySelector('form').onsubmit = async e => {
-  e.preventDefault();
-  if (!scratchDirty || (await flushScratch())) scratchDialog.close();
-};
-window.addEventListener('beforeunload', e => {
-  if (scratchDirty) {
-    flushScratch();
-    e.preventDefault();
-    e.returnValue = '';
-  }
-});
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) flushScratch();
-});
-const oldLock = $('lock').onclick;
-$('lock').onclick = async () => {
-  if (scratchDirty && !(await flushScratch())) return;
-  await commitQueue;
-  oldLock();
-};
 function formDialog(title, fields, onSave) {
   const dialog = el(
     'dialog',
@@ -314,7 +225,7 @@ function formDialog(title, fields, onSave) {
         dialog.querySelector('.form-error').textContent =
           commit.lastError || 'Could not save. Your form has been kept. Please retry.';
     } catch (error) {
-      dialog.querySelector('.form-error').textContent = error.message;
+      dialog.querySelector('.form-error').textContent = errorText(error.message);
     } finally {
       delete form.dataset.submitting;
       b.disabled = false;
@@ -503,71 +414,71 @@ $('list').addEventListener('click', e => {
 });
 $('dataDialog').insertAdjacentHTML(
   'beforeend',
-  '<h3>Security</h3><button id="securitySettings" type="button">Duress password & recovery</button><p>Desktop recovery uses a single-use recovery code. Configure it before losing your password. Keep it outside this notebook.</p>'
+  '<h3>Security</h3><div class="modal-actions"><button id="changePassword" type="button">Change password</button><button id="recoverySettings" type="button">Recovery code</button><button id="duressSettings" type="button">Duress password</button></div><p>Recovery works only if you create a recovery code before losing your password. Keep it outside this notebook.</p>'
 );
-$('gateRestore')
-  .closest('label')
-  .insertAdjacentHTML(
-    'beforebegin',
-    '<button id="forgotPassword" type="button" class="ghost">Forgot Password?</button>'
+function showRecoveryCode(code, onDone) {
+  const dialog = el(
+    'dialog',
+    `<h2>Save your recovery code</h2><p>This is the only way back in if you forget your password. It is shown once. Keep it somewhere safe, outside this app.</p><textarea readonly rows="2" dir="ltr" aria-label="Recovery code">${esc(code)}</textarea><button class="primary">I've saved it</button>`
   );
-$('securitySettings').onclick = () => {
-  if (!window.desktopVault) {
-    toast('Duress and recovery require the desktop app.');
-    return;
-  }
+  dialog.querySelector('button').onclick = () => dialog.close();
+  dialog.onclose = () => {
+    dialog.remove();
+    onDone?.();
+  };
+  dialog.showModal();
+}
+$('changePassword').onclick = () =>
   formDialog(
-    'Security settings',
-    input('currentPassword', 'Current password', '', 'password', true) +
-      input('duressPassword', 'New duress password (optional)', '', 'password') +
-      '<label class="checkbox"><input type="checkbox" name="disableDuress">Disable duress password</label><label class="checkbox"><input type="checkbox" name="recovery">Generate / replace recovery code</label><p>A duress password opens an isolated empty notebook. Changing it clears previous fake content. Resetting your password consumes the recovery code and disables duress.</p>',
+    'Change password',
+    input('current', 'Current password', '', 'password', true) +
+      input('next', 'New password', '', 'password', true) +
+      input('confirm', 'Confirm new password', '', 'password', true) +
+      '<p>All your data stays exactly as it is. Old backups keep their old password.</p>',
     async values => {
-      await writeQueue;
-      const result = await desktopVault.configure({
-        currentPassword: values.currentPassword,
-        duressPassword: values.duressPassword,
-        disableDuress: !!values.disableDuress,
-        recovery: !!values.recovery
-      });
-      if (result.recoveryCode) {
-        const dialog = el(
-          'dialog',
-          `<h2>Save your recovery code</h2><p>This code can recover your encrypted notebook once. Store it securely outside this app.</p><textarea readonly rows="4" aria-label="Recovery code">${esc(result.recoveryCode)}</textarea><button>I've saved it</button>`
-        );
-        dialog.querySelector('button').onclick = () => dialog.close();
-        dialog.onclose = () => dialog.remove();
-        dialog.showModal();
-      } else toast('Security settings saved');
+      if (values.next !== values.confirm) throw Error('Passwords do not match');
+      await commitQueue;
+      await desktopVault.changePassword(values.current, values.next, null);
       return true;
     }
   );
-};
-$('forgotPassword').onclick = () => {
-  if (!window.desktopVault) {
-    toast(
-      'Restore an encrypted backup using its password. Offline recovery requires prior setup in the desktop app.'
-    );
-    return;
-  }
+$('recoverySettings').onclick = () =>
+  formDialog(
+    'Recovery code',
+    input('password', 'Current password', '', 'password', true) +
+      '<p>A new code replaces any earlier one.</p>',
+    async values => {
+      const code = await desktopVault.newRecoveryCode(values.password);
+      showRecoveryCode(code);
+      return true;
+    }
+  );
+$('duressSettings').onclick = () =>
+  formDialog(
+    'Duress password',
+    input('password', 'Current password', '', 'password', true) +
+      input('duress', 'New duress password', '', 'password') +
+      '<label class="checkbox"><input type="checkbox" name="disable">Turn off the duress password</label><p>A duress password opens a separate empty notebook. Setting a new one clears the previous empty notebook.</p>',
+    async values => {
+      if (values.disable) await desktopVault.disableDuress(values.password);
+      else {
+        if (!values.duress) throw Error('Enter a duress password');
+        await desktopVault.setDuress(values.password, values.duress);
+      }
+      return true;
+    }
+  );
+$('forgotPassword').onclick = () =>
   formDialog(
     'Recover notebook',
-    input('code', 'Recovery code', '', 'password', true) +
-      '<p>Use the recovery code generated in Security settings. There is no email account or delivery service in this local app.</p>',
+    input('code', 'Recovery code', '', 'text', true) +
+      input('password', 'New password', '', 'password', true) +
+      input('confirm', 'Confirm new password', '', 'password', true) +
+      '<p>Your data stays as it is. You will get a new recovery code, because each one works only once.</p>',
     async values => {
-      const request = await desktopVault.requestReset(values.code);
-      formDialog(
-        'Choose a new password',
-        input('password', 'New password', '', 'password', true) +
-          input('confirm', 'Confirm password', '', 'password', true) +
-          '<p>This request expires in 15 minutes. The recovery code can only be used once.</p>',
-        async values => {
-          if (values.password !== values.confirm) throw Error('Passwords do not match');
-          await desktopVault.reset({ token: request.token, password: values.password });
-          location.reload();
-          return true;
-        }
-      );
+      if (values.password !== values.confirm) throw Error('Passwords do not match');
+      const fresh = await desktopVault.recover(values.code, values.password, null);
+      showRecoveryCode(fresh, () => location.reload());
       return true;
     }
   );
-};

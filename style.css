@@ -826,3 +826,10 @@ nav {
     margin: 0 6px;
   }
 }
+
+#confirmField {
+  margin-top: 14px;
+}
+.gate-card .ghost:not(.language-toggle) {
+  width: 100%;
+}

@@ -1,20 +1,16 @@
 {
-  "name": "daftar-desktop",
+  "name": "daftar",
   "productName": "Daftar",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Daftar: bilingual personal organizer for notes, accounts, tasks and expenses",
-  "main": "desktop/main.cjs",
   "scripts": {
-    "postinstall": "node node_modules/electron/install.js",
-    "start": "electron .",
-    "test": "node test.cjs && node desktop/storage.test.cjs && node desktop/sections.test.cjs && node features.test.cjs && node desktop/security.test.cjs && node enhancements.test.cjs",
-    "package": "node desktop/package.cjs"
+    "test": "node test.cjs && node features.test.cjs && cd src-tauri && cargo test -p daftar-core",
+    "e2e": "node tests/e2e.cjs",
+    "build": "tauri build"
   },
   "devDependencies": {
-    "@electron/packager": "20.3.0",
     "@tauri-apps/cli": "^2.12.4",
-    "electron": "44.3.0",
     "prettier": "^3.9.10"
   }
 }

@@ -259,17 +259,8 @@ window.mountScratchpad = async function (root, transport, selectedId = '') {
   $('privacy').onclick = () => window.pagePrivacy?.open();
   $('main').onclick = async e => {
     e.preventDefault();
-    if (!(await flush())) return;
-    if (transport.focusMain) transport.focusMain();
-    else location.href = 'index.html';
+    if (await flush()) transport.focusMain?.();
   };
-  window.addEventListener('beforeunload', e => {
-    if (dirty || busy) {
-      flush();
-      e.preventDefault();
-      e.returnValue = '';
-    }
-  });
   window.addEventListener('blur', flush);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) flush();

@@ -1,5 +1,25 @@
 'use strict';
 const translations = {
+  "تأكيد كلمة المرور": "Confirm password",
+  "أنشئ دفترك ←": "Create your notebook →",
+  "استورد دفترك ←": "Import your notebook →",
+  "لقينا دفترك من النسخة القديمة. أدخل كلمة مروره لنقله، والملف القديم هيفضل زي ما هو.": "We found your notebook from the old version. Enter its password to bring it over; the old file stays as it is.",
+  "كلمتا المرور غير متطابقتين.": "The passwords do not match.",
+  "تم نقل دفترك. أعد إنشاء رمز الاسترداد وكلمة مرور الطوارئ من الإعدادات.": "Your notebook moved over. Create a new recovery code and duress password in settings.",
+  "تم نقل دفترك بأمان.": "Your notebook moved over safely.",
+  "ملف الدفتر كان تالفًا، فاتفتح من آخر نسخة سليمة.": "The notebook file was damaged, so it opened from the last good copy.",
+  "تعذر حفظ المسودة، فالمسودة فضلت مفتوحة.": "The draft could not be saved, so it stayed open.",
+  "بياناتك مشفرة ومحفوظة على هذا الجهاز فقط. احتفظ بكلمة المرور ورمز الاسترداد.": "Your data is encrypted and stays on this device only. Keep your password and recovery code safe.",
+  "إنشاء دفتر جديد بدل الاستيراد": "Start a new notebook instead",
+  "نسيت كلمة المرور؟": "Forgot password?",
+  "الحفظ تلقائي في ملف مشفر على جهازك. استخدم نسخة احتياطية لنقل بياناتك لجهاز تاني.": "Changes save automatically to an encrypted file on your device. Use a backup to move to another device.",
+  "نسخة احتياطية": "Backup",
+  "نسخة احتياطية مشفرة": "Encrypted backup",
+  "كلمة مرور الدفتر": "Notebook password",
+  "كلمة مرور النسخة": "Backup password",
+  "كلمة مرور الدفتر الحالي": "Current notebook password",
+  "تم حفظ النسخة المشفرة": "Encrypted backup saved",
+  "استبدال الدفتر الحالي بهذه النسخة؟ هتتحفظ نسخة من الدفتر الحالي في مجلد البيانات.": "Replace the current notebook with this backup? A copy of the current notebook is kept in the data folder.",
   'نوع الملاحظة': 'Note type',
   'كل الأنواع': 'All types',
   استعلام: 'Query',
@@ -195,6 +215,43 @@ const translations = {
   عنصر: 'items'
 };
 const featureTranslations = {
+  "Wrong password. Check it and try again.": "كلمة المرور غير صحيحة. راجعها وحاول تاني.",
+  "Too many attempts. Wait a little and try again.": "محاولات كتير. استنى شوية وحاول تاني.",
+  "The notebook is locked.": "الدفتر مقفول.",
+  "A notebook already exists on this device.": "فيه دفتر موجود بالفعل على الجهاز ده.",
+  "No notebook was found on this device.": "مفيش دفتر على الجهاز ده.",
+  "This file is damaged or is not a Daftar file.": "الملف ده تالف أو مش ملف دفتر.",
+  "The notebook is too large to save.": "الدفتر كبير جدًا ومش هينحفظ.",
+  "Use a different password of at least 8 characters.": "استخدم كلمة مرور مختلفة من ٨ أحرف على الأقل.",
+  "Confirm your password again to continue.": "أكد كلمة المرور تاني عشان تكمل.",
+  "The notebook changed. Close this form and try again.": "الدفتر اتغير. اقفل النموذج ده وحاول تاني.",
+  "This item changed in another window. Your draft is still here: copy it, then refresh.": "العنصر ده اتغير في نافذة تانية. المسودة لسه موجودة: انسخها وبعدين حدّث.",
+  "This action is not available.": "الإجراء ده مش متاح.",
+  "That code is not valid.": "الرمز ده غير صحيح.",
+  "Could not write to the data folder. Check disk space and permissions.": "تعذر الحفظ في مجلد البيانات. راجع المساحة والصلاحيات.",
+  "Change password": "تغيير كلمة المرور",
+  "Recovery code": "رمز الاسترداد",
+  "Duress password": "كلمة مرور الطوارئ",
+  "Current password": "كلمة المرور الحالية",
+  "New password": "كلمة المرور الجديدة",
+  "Confirm new password": "تأكيد كلمة المرور الجديدة",
+  "All your data stays exactly as it is. Old backups keep their old password.": "كل بياناتك هتفضل زي ما هي. النسخ الاحتياطية القديمة بتفضل بكلمة مرورها القديمة.",
+  "Passwords do not match": "كلمتا المرور غير متطابقتين",
+  "Save your recovery code": "احفظ رمز الاسترداد",
+  "This is the only way back in if you forget your password. It is shown once. Keep it somewhere safe, outside this app.": "ده الطريق الوحيد لدفترك لو نسيت كلمة المرور. بيظهر مرة واحدة، فاحفظه في مكان آمن خارج التطبيق.",
+  "I've saved it": "حفظته",
+  "A new code replaces any earlier one.": "الرمز الجديد بيلغي أي رمز قبله.",
+  "New duress password": "كلمة مرور طوارئ جديدة",
+  "Turn off the duress password": "إيقاف كلمة مرور الطوارئ",
+  "A duress password opens a separate empty notebook. Setting a new one clears the previous empty notebook.": "كلمة مرور الطوارئ بتفتح دفتر فاضي منفصل. تعيين واحدة جديدة بيمسح الدفتر الفاضي السابق.",
+  "Enter a duress password": "أدخل كلمة مرور الطوارئ",
+  "Recover notebook": "استرداد الدفتر",
+  "Your data stays as it is. You will get a new recovery code, because each one works only once.": "بياناتك هتفضل زي ما هي. هتاخد رمز استرداد جديد، لأن كل رمز بيشتغل مرة واحدة.",
+  "Recovery works only if you create a recovery code before losing your password. Keep it outside this notebook.": "الاسترداد بيشتغل بس لو أنشأت الرمز قبل ما تنسى كلمة المرور. احفظه خارج الدفتر.",
+  "Access lasts five minutes. Only this credential will be revealed.": "الوصول بيستمر خمس دقايق، وللحساب ده بس.",
+  "Production access ends in 30 seconds. Save your changes now.": "الوصول لـ Production هينتهي بعد ٣٠ ثانية. احفظ تعديلاتك دلوقتي.",
+  "Production access ended. Your other edits are kept; re-authenticate to save them.": "الوصول لـ Production انتهى. تعديلاتك موجودة، بس أكد كلمة المرور عشان تحفظها.",
+  "Security": "الأمان",
   Scratchpad: 'مسودة سريعة',
   'Actual expenses': 'المصروفات الفعلية',
   Deployments: 'عمليات النشر',
@@ -309,7 +366,7 @@ function translateUI(root = document.body) {
     let record = sourceText.get(node);
     if (!record || current !== record.output) record = { original: current };
     const trimmed = record.original.trim();
-    let translated = tr(trimmed);
+    let translated = tr(trimmed.replace(/\s+/g, ' '));
     if (language === 'en')
       translated = translated.replace(/^([\d٠-٩٬٫,\.]+) (قسط|عنصر)$/u, (_, n, unit) => `${n} ${tr(unit)}`);
     record.output = record.original.replace(trimmed, translated);

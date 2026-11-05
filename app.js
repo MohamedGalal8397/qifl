@@ -1,10 +1,5 @@
 'use strict';
-const $ = id => document.getElementById(id),
-  STORAGE = 'daftar.v1';
-const vaultStorage = window.desktopVault || {
-  read: async () => localStorage.getItem(STORAGE),
-  write: async text => localStorage.setItem(STORAGE, text)
-};
+const $ = id => document.getElementById(id);
 const sections = [
   ['all', '⌂', 'نظرة عامة'],
   ['favorite', '☆', 'المفضلة'],
@@ -16,8 +11,6 @@ const sections = [
 ];
 const types = sections.slice(2, -1);
 let db = null,
-  key = null,
-  salt = null,
   view = 'all',
   writeQueue = Promise.resolve(),
   saving = 0;
@@ -31,67 +24,13 @@ const localDate = (d = new Date()) =>
 const credentialTokens = {};
 const fmtAmount = n => VaultFeatures.amount(n);
 const fmt = n => new Intl.NumberFormat(locale(), { maximumFractionDigits: 2 }).format(n);
-const b64 = bytes => btoa(Array.from(bytes, b => String.fromCharCode(b)).join(''));
-const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const toast = message => {
   $('toast').textContent = message;
   $('toast').hidden = false;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => ($('toast').hidden = true), 4000);
 };
-async function derive(password, s) {
-  const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, [
-    'deriveKey'
-  ]);
-  return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: s, iterations: 310000, hash: 'SHA-256' },
-    material,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt']
-  );
-}
-async function encrypt(snapshot, k, s) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const encrypted = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
-    k,
-    new TextEncoder().encode(snapshot)
-  );
-  return { version: 1, salt: b64(s), iv: b64(iv), data: b64(new Uint8Array(encrypted)) };
-}
-function validateEnvelope(e) {
-  if (
-    e?.version !== 1 ||
-    typeof e.data !== 'string' ||
-    unb64(e.salt).length !== 16 ||
-    unb64(e.iv).length !== 12
-  )
-    throw Error('invalid');
-}
-function validateData(d) {
-  if (!d || !Array.isArray(d.entries) || !Array.isArray(d.expenses)) throw Error('invalid');
-  for (const e of d.entries)
-    if (
-      typeof e.id !== 'string' ||
-      typeof e.title !== 'string' ||
-      (!types.some(t => t[0] === e.kind) && !['social', 'query', 'task'].includes(e.kind)) ||
-      typeof e.body !== 'string'
-    )
-      throw Error('invalid');
-  for (const e of d.expenses)
-    if (
-      typeof e.id !== 'string' ||
-      typeof e.title !== 'string' ||
-      !Number.isFinite(e.amount) ||
-      e.amount <= 0 ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(e.due) ||
-      !['once', 'monthly', 'yearly'].includes(e.repeat) ||
-      !e.paid ||
-      typeof e.paid !== 'object'
-    )
-      throw Error('invalid');
-}
+const errorText = message => window.vaultError(message);
 function migrateSections(data) {
   let changed = false;
   for (const entry of data.entries) {
@@ -112,21 +51,12 @@ function migrateSections(data) {
   return changed;
 }
 function save() {
-  const snapshot = JSON.stringify(db),
-    k = key,
-    s = salt;
+  const snapshot = structuredClone(db);
   saving++;
   $('saveStatus').textContent = 'جارٍ الحفظ…';
   const task = writeQueue.then(async () => {
-    const envelope = await encrypt(snapshot, k, s);
-    const result = await vaultStorage.write(JSON.stringify(envelope), credentialTokens);
-    if (result && db && key === k) {
-      if (result.data) db = result.data;
-      else {
-        db.audit = result.audit;
-        db.queryVersions = result.queryVersions;
-      }
-    }
+    const result = await desktopVault.write(snapshot, credentialTokens);
+    if (db) db = result;
   });
   writeQueue = task.catch(() => {});
   return task
@@ -134,86 +64,92 @@ function save() {
       () => {
         $('saveStatus').textContent = '✓ كل تغييراتك محفوظة ومشفرة محليًا';
       },
-      () => {
+      error => {
         $('saveStatus').textContent = 'تعذر الحفظ — صدّر نسخة احتياطية الآن';
-        toast('تعذر الحفظ. احتفظ بنسخة احتياطية قبل الإغلاق.');
-        throw Error('save failed');
+        throw error;
       }
     )
     .finally(() => saving--);
 }
-window.addEventListener('beforeunload', e => {
-  if (saving) {
-    e.preventDefault();
-    e.returnValue = '';
-  }
-});
+let gateMode = 'unlock';
+function applyGateMode() {
+  const creating = gateMode === 'create';
+  $('confirmField').hidden = !creating;
+  $('confirmPassword').required = creating;
+  $('password').autocomplete = creating ? 'new-password' : 'current-password';
+  $('forgotPassword').hidden = gateMode !== 'unlock';
+  $('startFresh').hidden = gateMode !== 'legacy';
+  $('unlockButton').textContent =
+    gateMode === 'create' ? 'أنشئ دفترك ←' : gateMode === 'legacy' ? 'استورد دفترك ←' : 'افتح مساحتك ←';
+  $('gateHint').textContent =
+    gateMode === 'create'
+      ? 'أنشئ كلمة مرور لدفترك الجديد، وابدأ ترتيب يومك.'
+      : gateMode === 'legacy'
+        ? 'لقينا دفترك من النسخة القديمة. أدخل كلمة مروره لنقله، والملف القديم هيفضل زي ما هو.'
+        : 'دفترك في انتظارك. أدخل كلمة المرور للمتابعة.';
+}
 async function initStorage() {
   $('unlockButton').disabled = true;
   try {
-    $('gateHint').textContent = (await vaultStorage.read())
-      ? 'دفترك في انتظارك. أدخل كلمة المرور للمتابعة.'
-      : 'أنشئ كلمة مرور لدفترك الجديد، وابدأ ترتيب يومك.';
-    if (window.desktopVault) {
-      const info = await desktopVault.info();
-      $('dataPath').textContent = info.file;
-      $('desktopStorage').hidden = false;
-      document.querySelector('.gate-card small').textContent =
-        'بياناتك مشفرة في مجلد DaftarData على جهازك. احتفظ بكلمة المرور ونسخة احتياطية.';
-      document.querySelector('#dataDialog>p').textContent =
-        'الحفظ تلقائي في ملف مشفر على جهازك. استخدم نسخة احتياطية لنقل بياناتك.';
+    await desktopVault.onLocked(() => location.reload());
+    await desktopVault.onScratchKept(() => toast('تعذر حفظ المسودة، فالمسودة فضلت مفتوحة.'));
+    const info = await desktopVault.status();
+    if (info.status === 'unlocked') {
+      await desktopVault.lockAll();
+      return;
     }
+    gateMode = info.status === 'locked' ? 'unlock' : info.status === 'legacy' ? 'legacy' : 'create';
+    applyGateMode();
+    $('dataPath').textContent = info.folder;
   } catch {
     $('gateError').textContent =
       'تعذر قراءة البيانات المحفوظة. تحقق من صلاحيات مجلد البيانات أو استعد نسخة احتياطية.';
-    return;
   } finally {
     $('unlockButton').disabled = false;
   }
 }
 initStorage();
+$('startFresh').onclick = () => {
+  gateMode = 'create';
+  applyGateMode();
+};
+function enterApp(data) {
+  db = data;
+  VaultFeatures.migrate(db);
+  window.applyPrivacyDefault?.(db.settings.defaultPrivacyMode);
+  $('password').value = '';
+  $('confirmPassword').value = '';
+  $('gate').hidden = true;
+  $('app').hidden = false;
+  render();
+}
 $('unlockForm').onsubmit = async e => {
   e.preventDefault();
-  $('unlockButton').disabled = true;
   $('gateError').textContent = '';
+  const password = $('password').value;
+  if (gateMode === 'create' && password !== $('confirmPassword').value) {
+    $('gateError').textContent = 'كلمتا المرور غير متطابقتين.';
+    return;
+  }
+  $('unlockButton').disabled = true;
   try {
-    if (!crypto.subtle) throw Error('crypto');
-    const existing = window.desktopVault
-      ? await desktopVault.unlock($('password').value)
-      : await vaultStorage.read();
-    if (existing) {
-      const envelope = JSON.parse(existing);
-      validateEnvelope(envelope);
-      salt = unb64(envelope.salt);
-      key = await derive($('password').value, salt);
-      const plain = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: unb64(envelope.iv) },
-        key,
-        unb64(envelope.data)
+    if (gateMode === 'create') enterApp(await desktopVault.create(password));
+    else if (gateMode === 'legacy') {
+      const report = await desktopVault.importLegacy(password);
+      enterApp(await desktopVault.read());
+      toast(
+        report.recoveryReset || report.duressReset
+          ? 'تم نقل دفترك. أعد إنشاء رمز الاسترداد وكلمة مرور الطوارئ من الإعدادات.'
+          : 'تم نقل دفترك بأمان.'
       );
-      db = JSON.parse(new TextDecoder().decode(plain));
-      validateData(db);
-      if (migrateSections(db)) await save();
     } else {
-      salt = crypto.getRandomValues(new Uint8Array(16));
-      key = await derive($('password').value, salt);
-      db = { entries: [], expenses: [] };
-      await save();
+      enterApp(await desktopVault.unlock(password));
+      const { recoveredFrom } = await desktopVault.status();
+      if (recoveredFrom) toast('ملف الدفتر كان تالفًا، فاتفتح من آخر نسخة سليمة.');
     }
-    VaultFeatures.migrate(db);
-    window.applyPrivacyDefault?.(db.settings.defaultPrivacyMode);
-    $('password').value = '';
-    $('gate').hidden = true;
-    $('app').hidden = false;
-    render();
-    await importWorkspace(true);
   } catch (err) {
     db = null;
-    key = null;
-    $('gateError').textContent =
-      err.message === 'crypto'
-        ? 'افتح التطبيق عبر localhost باستخدام ملف التشغيل.'
-        : 'تعذر فتح الدفتر. تأكد من كلمة المرور وإتاحة التخزين في المتصفح.';
+    $('gateError').textContent = errorText(err.message);
   } finally {
     $('unlockButton').disabled = false;
   }
@@ -411,14 +347,14 @@ function commit(change, dialog) {
       change();
       migrateSections(db);
       VaultFeatures.validate(db);
-      VaultFeatures.track(previous, db, () => crypto.randomUUID(), new Date().toISOString());
       await save();
       if (dialog) $(dialog).close();
       render();
       return true;
     } catch (error) {
       db = previous;
-      commit.lastError = error.message;
+      commit.lastError = errorText(error.message);
+      toast(commit.lastError);
       render();
       return false;
     }
@@ -533,47 +469,34 @@ $('settings').onclick = () => $('dataDialog').showModal();
 $('export').onclick = async () => {
   try {
     await writeQueue;
-    let envelope;
-    if (window.desktopVault) {
-      const password = await backupPassword();
-      if (password === null) return;
-      envelope = JSON.parse(await desktopVault.export(password));
-    } else envelope = await encrypt(JSON.stringify(db), key, salt);
-    const url = URL.createObjectURL(new Blob([JSON.stringify(envelope)], { type: 'application/json' })),
-      a = document.createElement('a');
-    a.href = url;
-    a.download = `daftar-backup-${localDate()}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast('تم تجهيز النسخة المشفرة للتنزيل');
-  } catch {
-    toast('تعذر تصدير النسخة');
+    const answer = await askBackupPassword('نسخة احتياطية مشفرة', 'كلمة مرور الدفتر');
+    if (!answer) return;
+    const saved = await desktopVault.exportBackup(answer.password, null, `daftar-backup-${localDate()}.daftar`);
+    if (saved) toast('تم حفظ النسخة المشفرة');
+  } catch (error) {
+    toast(errorText(error.message));
   }
 };
 async function restore(event) {
   const file = event.target.files[0];
   if (!file) return;
   try {
-    const text = await file.text(),
-      envelope = JSON.parse(text);
-    validateEnvelope(envelope);
-    const password = await backupPassword();
-    if (password === null) return;
-    const k = await derive(password, unb64(envelope.salt));
-    const plain = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: unb64(envelope.iv) },
-      k,
-      unb64(envelope.data)
-    );
-    validateData(JSON.parse(new TextDecoder().decode(plain)));
-    if (!confirm(tr('تم التحقق من النسخة. استبدال الدفتر الحالي بها؟ تأكد من حفظ نسخة من بياناتك الحالية.')))
+    const text = await file.text();
+    JSON.parse(text);
+    const { status } = await desktopVault.status();
+    const hasNotebook = status === 'locked' || status === 'unlocked';
+    const answer = await askBackupPassword('استعادة نسخة احتياطية', 'كلمة مرور النسخة', hasNotebook);
+    if (!answer) return;
+    if (
+      hasNotebook &&
+      !confirm(tr('استبدال الدفتر الحالي بهذه النسخة؟ هتتحفظ نسخة من الدفتر الحالي في مجلد البيانات.'))
+    )
       return;
     await writeQueue;
-    if (window.desktopVault) await desktopVault.restore(text, password);
-    else await vaultStorage.write(text);
+    await desktopVault.restore(text, answer.password, answer.current || null);
     location.reload();
-  } catch {
-    toast('تعذر الاستعادة: تحقق من الملف وكلمة المرور ومساحة التخزين.');
+  } catch (error) {
+    toast(errorText(error.message));
   } finally {
     event.target.value = '';
   }
@@ -617,14 +540,9 @@ $('importText').onchange = async event => {
   }
 };
 $('lock').onclick = async () => {
-  if (saving) {
-    toast('انتظر اكتمال الحفظ');
-    return;
-  }
-  db = null;
-  key = null;
-  salt = null;
-  location.reload();
+  await commitQueue;
+  await writeQueue;
+  await desktopVault.lockAll();
 };
 function importKind(name) {
   if (/^(accounts|credentials|keys)\.txt$/i.test(name)) return 'credential';
@@ -632,98 +550,30 @@ function importKind(name) {
   if (/zoom|meeting/i.test(name)) return 'meeting';
   return 'note';
 }
-async function importWorkspace(automatic = false) {
-  const token = document.querySelector('meta[name="workspace-import-token"]')?.content;
-  if (!token && !window.desktopVault) {
-    $('workspaceImportHint').textContent =
-      'افتح التطبيق من Start.bat لاستيراد ملفات المجلد تلقائيًا، أو اختر الملفات يدويًا أدناه.';
-    if (!automatic) toast($('workspaceImportHint').textContent);
-    return;
-  }
-  $('importWorkspace').disabled = true;
-  try {
-    let files;
-    if (window.desktopVault) {
-      files = await desktopVault.workspaceFiles();
-    } else {
-      const response = await fetch('/api/workspace-files', {
-        headers: { 'X-Daftar-Import': token },
-        cache: 'no-store'
-      });
-      if (!response.ok) throw Error('import');
-      files = await response.json();
-    }
-    if (!files.length) {
-      if (!automatic) toast('اختر ملفاتك من زر استيراد ملفات Notepad، أو استعد نسخة احتياطية.');
-      return;
-    }
-    if (
-      !Array.isArray(files) ||
-      files.some(
-        f =>
-          typeof f.sourceId !== 'string' ||
-          typeof f.body !== 'string' ||
-          typeof f.title !== 'string' ||
-          (!types.some(t => t[0] === f.kind) && !['query', 'task'].includes(f.kind))
-      )
-    )
-      throw Error('invalid');
-    const known = new Set(db.importedSources || []);
-    db.entries.forEach(e => {
-      if (e.sourceId) known.add(e.sourceId);
-    });
-    const fresh = files.filter(f => !known.has(f.sourceId));
-    if (!fresh.length) {
-      if (!automatic) toast('ملفات المجلد موجودة بالفعل في الدفتر.');
-      return;
-    }
-    const entries = fresh.map(f => ({
-      ...f,
-      id: crypto.randomUUID(),
-      environment: 'Personal',
-      url: '',
-      username: '',
-      secret: '',
-      date: '',
-      favorite: false,
-      done: false,
-      imported: true,
-      updated: new Date().toISOString()
-    }));
-    if (
-      await commit(() => {
-        db.entries.push(...entries);
-        db.importedSources = [...new Set([...known, ...fresh.map(f => f.sourceId)])];
-      })
-    )
-      toast('تم استيراد ملفات المجلد وحفظها مشفرة.');
-  } catch {
-    toast('تعذر استيراد ملفات المجلد. يمكنك المحاولة من إدارة البيانات.');
-  } finally {
-    $('importWorkspace').disabled = false;
-  }
-}
-$('importWorkspace').onclick = () => importWorkspace();
-
-function backupPassword() {
+function askBackupPassword(title, label, needsCurrent = false) {
   return new Promise(resolve => {
     const dialog = $('backupPasswordDialog'),
       form = dialog.querySelector('form');
-    $('backupPassword').value = '';
-    dialog.returnValue = 'cancel';
+    $('backupDialogTitle').textContent = title;
+    $('backupPasswordLabel').textContent = label;
+    $('currentPasswordField').hidden = !needsCurrent;
+    $('currentPassword').required = needsCurrent;
     let finished = false;
     const finish = value => {
       if (finished) return;
       finished = true;
       form.removeEventListener('submit', submit);
       dialog.removeEventListener('close', closed);
-      $('backupPassword').value = '';
+      form.reset();
       resolve(value);
     };
     const closed = () => finish(null);
     const submit = event => {
       event.preventDefault();
-      const value = event.submitter?.value === 'ok' ? $('backupPassword').value : null;
+      const value =
+        event.submitter?.value === 'ok'
+          ? { password: $('backupPassword').value, current: $('currentPassword').value }
+          : null;
       finish(value);
       dialog.close();
     };
@@ -732,7 +582,7 @@ function backupPassword() {
     dialog.showModal();
   });
 }
-$('openDataFolder').onclick = () => desktopVault.openFolder();
+$('openDataFolder').onclick = () => desktopVault.openFolder().catch(error => toast(errorText(error.message)));
 
 function noteTypeLabel(type) {
   return tr({ query: 'استعلام', task: 'مهمة', other: 'أخرى' }[type] || 'أخرى');
