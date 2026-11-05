@@ -1,5 +1,7 @@
 'use strict';
 const translations = {
+  "⚙ الإعدادات": "⚙ Settings",
+  "الإعدادات": "Settings",
   "كلمة مرور ضعيفة": "Weak password",
   "كلمة مرور مقبولة": "Fair password",
   "كلمة مرور قوية": "Strong password",
@@ -225,6 +227,25 @@ const translations = {
   عنصر: 'items'
 };
 const featureTranslations = {
+  "Your data": "بياناتك",
+  "Page privacy": "خصوصية الصفحة",
+  "Mode": "الوضع",
+  "New pages": "الصفحات الجديدة",
+  "Off": "إيقاف",
+  "Selective blur": "إخفاء أجزاء",
+  "Reverse reveal": "إظهار جزء فقط",
+  "Select region": "تحديد منطقة",
+  "Temporarily reveal": "إظهار مؤقت",
+  "Hide again": "إخفاء تاني",
+  "Reset": "مسح التحديد",
+  "Exit": "خروج",
+  "Hides parts of this screen only. It does not encrypt anything.": "بيخفي أجزاء من الشاشة دي بس، ومش بيشفر حاجة.",
+  "Privacy temporarily paused": "الخصوصية متوقفة مؤقتًا",
+  "Reverse reveal active": "إظهار جزء فقط مفعل",
+  "Selective blur active": "إخفاء الأجزاء مفعل",
+  "Privacy off": "الخصوصية مقفولة",
+  "Drag a region on the page. Press Escape to cancel selection.": "اسحب على المنطقة في الصفحة. اضغط Esc للإلغاء.",
+  "Default saved for new app pages.": "اتحفظ للصفحات الجديدة.",
   "Lock automatically after": "القفل التلقائي بعد",
   "1 minute": "دقيقة واحدة",
   "5 minutes": "٥ دقايق",

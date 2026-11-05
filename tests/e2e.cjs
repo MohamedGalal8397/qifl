@@ -181,6 +181,20 @@ const hasNote = (page, title) => page.run(`db.entries.some(e=>e.title===${JSON.s
     await unlocked(page);
     check('data survives lock', await hasNote(page, 'Private title'));
 
+    // The privacy bar must never cover the header, even when it comes on by itself.
+    await page.run(`pagePrivacy.setMode('SELECTIVE_BLUR')`);
+    await pause(200);
+    const covered = `(()=>{const bar=$('privacyToolbar').getBoundingClientRect();return [...document.querySelectorAll('.header-actions button')].some(b=>{const r=b.getBoundingClientRect();return r.left<bar.right&&r.right>bar.left&&r.top<bar.bottom&&r.bottom>bar.top})})()`;
+    check('privacy bar starts collapsed', await page.run(`$('privacyPanel').hidden`));
+    check('collapsed privacy bar covers no header button', !(await page.run(covered)));
+    await page.run(`$('privacyButton').click()`);
+    await pause(200);
+    check('privacy button expands the bar', await page.run(`!$('privacyPanel').hidden`));
+    check('expanded privacy bar covers no header button', !(await page.run(covered)));
+    await page.run(`pagePrivacy.disable()`);
+    check('language button is reachable', await page.run(`document.querySelector('.header-actions .language-toggle').offsetParent!==null`));
+    check('security comes first in settings', await page.run(`(()=>{const c=$('changePassword').compareDocumentPosition($('importText'));return !!(c & Node.DOCUMENT_POSITION_FOLLOWING)})()`));
+
     // Mohamed's requirement: changing the password keeps everything readable.
     await page.run(`$('settings').click();$('changePassword').click()`);
     await fillDialog(page, { current: PASSWORD, next: NEXT_PASSWORD, confirm: NEXT_PASSWORD });

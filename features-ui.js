@@ -412,9 +412,9 @@ $('list').addEventListener('click', e => {
   };
   dialog.showModal();
 });
-$('dataDialog').insertAdjacentHTML(
-  'beforeend',
-  '<h3>Security</h3><div class="modal-actions"><button id="changePassword" type="button">Change password</button><button id="recoverySettings" type="button">Recovery code</button><button id="duressSettings" type="button">Duress password</button></div><label>Lock automatically after<select id="autoLock"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="0">Never</option></select></label><p>Recovery works only if you create a recovery code before losing your password. Keep it outside this notebook.</p>'
+$('dataDialog').querySelector('.modal-heading').insertAdjacentHTML(
+  'afterend',
+  '<h3>Security</h3><div class="modal-actions"><button id="changePassword" type="button">Change password</button><button id="recoverySettings" type="button">Recovery code</button><button id="duressSettings" type="button">Duress password</button></div><label>Lock automatically after<select id="autoLock"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="0">Never</option></select></label><p>Recovery works only if you create a recovery code before losing your password. Keep it outside this notebook.</p><h3>Your data</h3>'
 );
 $('autoLock').onchange = event =>
   commit(() => {

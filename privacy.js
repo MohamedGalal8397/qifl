@@ -13,11 +13,16 @@
   layer.setAttribute('popover', 'manual');
   layer.hidden = true;
   layer.innerHTML =
-    '<div id="privacyToolbar" role="region" aria-label="Page privacy controls"><strong id="privacyState">Page privacy</strong><label>Mode<select id="privacyMode"><option value="OFF">Off</option><option value="SELECTIVE_BLUR">Selective blur</option><option value="REVERSE_REVEAL">Reverse reveal</option></select></label><button id="privacySelect">Select region</button><button id="privacyReset">Reset</button><button id="privacyPause">Temporarily reveal</button><label>New pages<select id="privacyDefault"><option value="OFF">Off</option><option value="SELECTIVE_BLUR">Selective blur</option><option value="REVERSE_REVEAL">Reverse reveal</option></select></label><button id="privacyExit">Exit</button><small>Only this app page. Visual assistance, not encryption or capture protection. Drag to select; use arrows to move, Shift + arrows to resize, Delete to remove.</small><span id="privacyNotice" role="status"></span></div><div id="privacyMasks"></div><div id="privacySelection" hidden></div>';
+    '<div id="privacyToolbar" role="region" aria-label="Page privacy controls"><button id="privacyToggle" type="button" aria-expanded="false" aria-controls="privacyPanel"><span class="privacy-dot"></span><span id="privacyState">Page privacy</span></button><div id="privacyPanel" hidden><div class="privacy-row"><label>Mode<select id="privacyMode"><option value="OFF">Off</option><option value="SELECTIVE_BLUR">Selective blur</option><option value="REVERSE_REVEAL">Reverse reveal</option></select></label><label>New pages<select id="privacyDefault"><option value="OFF">Off</option><option value="SELECTIVE_BLUR">Selective blur</option><option value="REVERSE_REVEAL">Reverse reveal</option></select></label></div><div class="privacy-row"><button id="privacySelect">Select region</button><button id="privacyPause">Temporarily reveal</button><button id="privacyReset">Reset</button><button id="privacyExit" class="privacy-exit">Exit</button></div><small>Hides parts of this screen only. It does not encrypt anything.</small><span id="privacyNotice" role="status"></span></div></div><div id="privacyMasks"></div><div id="privacySelection" hidden></div>';
   document.body.append(layer);
   const $ = id => document.getElementById(id),
     toolbar = $('privacyToolbar'),
     masks = $('privacyMasks');
+  // Collapsed, the bar is one small button, so it never covers the app.
+  function setExpanded(expanded) {
+    $('privacyPanel').hidden = !expanded;
+    $('privacyToggle').setAttribute('aria-expanded', String(expanded));
+  }
   function show() {
     layer.hidden = false;
     if (typeof layer.showPopover === 'function' && !layer.matches(':popover-open')) layer.showPopover();
@@ -126,6 +131,7 @@
     selecting = false;
     render();
   }
+  $('privacyToggle').onclick = () => setExpanded($('privacyPanel').hidden);
   $('privacyMode').onchange = e => setMode(e.target.value);
   $('privacySelect').onclick = () => {
     if (mode === 'OFF') setMode('SELECTIVE_BLUR');
@@ -272,6 +278,7 @@
   }).observe(document.body, { childList: true, subtree: true });
   window.pagePrivacy = {
     open: () => {
+      setExpanded(true);
       if (config.isUnlocked?.() === false) return;
       show();
       render();

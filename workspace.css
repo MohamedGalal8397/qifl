@@ -190,40 +190,87 @@ dialog select {
 }
 #privacyToolbar {
   position: absolute;
-  top: 8px;
-  left: 8px;
-  right: 8px;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
-  gap: 8px;
+  flex-direction: column;
   align-items: center;
-  flex-wrap: wrap;
-  background: #fff;
-  border: 2px solid #147d68;
-  border-radius: 10px;
-  padding: 10px;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  max-height: 60dvh;
+  overflow: auto;
   pointer-events: auto;
   z-index: 3;
-  max-height: 40dvh;
-  overflow: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 6px;
+  box-shadow: 0 10px 28px #0f2a2333;
+  font-size: 12px;
 }
-#privacyToolbar small {
-  flex-basis: 100%;
-  font-size: 11px;
+#privacyToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  color: var(--ink);
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: bold;
+}
+.privacy-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+}
+#privacyPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 8px 8px;
+  min-width: 0;
+}
+.privacy-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
 }
 #privacyToolbar label {
   display: flex;
   flex-direction: row;
   align-items: center;
-  font-size: 11px;
+  gap: 6px;
+  font-size: 12px;
 }
 #privacyToolbar select {
-  padding: 8px;
+  padding: 7px 8px;
   width: auto;
-  max-width: 150px;
-}
-#privacyToolbar button {
-  padding: 9px;
+  max-width: 160px;
   font-size: 12px;
+}
+#privacyPanel button {
+  padding: 7px 12px;
+  font-size: 12px;
+  background: #f3f5f5;
+  color: var(--ink);
+}
+#privacyPanel .privacy-exit {
+  background: transparent;
+  color: #b54f4f;
+  border: 1px solid #ecd5d2;
+}
+#privacyToolbar small {
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+}
+#privacyNotice:empty {
+  display: none;
 }
 .privacy-mask {
   position: absolute;
@@ -382,13 +429,6 @@ dialog select {
   .notepad-editor textarea {
     font-size: 16px;
   }
-  #privacyToolbar {
-    gap: 5px;
-    padding: 7px;
-  }
-  #privacyToolbar small {
-    font-size: 10px;
-  }
 }
 @media (max-width: 360px) {
   .stats {
@@ -415,8 +455,5 @@ dialog select {
   aside nav {
     max-height: 60dvh;
     overflow: auto;
-  }
-  #privacyToolbar {
-    max-height: 48dvh;
   }
 }

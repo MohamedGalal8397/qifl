@@ -871,3 +871,7 @@ img.brand-icon {
   font-size: 15px;
   text-align: center;
 }
+#dataDialog .modal-actions {
+  margin: 0 0 14px;
+  flex-wrap: wrap;
+}
