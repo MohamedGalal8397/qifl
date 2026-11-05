@@ -1,0 +1,25 @@
+[package]
+name = "daftar"
+version = "2.0.0"
+description = "Daftar: a private, encrypted personal notebook"
+edition = "2021"
+rust-version = "1.80"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+daftar-core = { path = "core" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+[workspace]
+members = ["core"]

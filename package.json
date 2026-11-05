@@ -12,7 +12,8 @@
     "package": "node desktop/package.cjs"
   },
   "devDependencies": {
-    "electron": "44.3.0",
-    "@electron/packager": "20.3.0"
+    "@electron/packager": "20.3.0",
+    "@tauri-apps/cli": "^2.12.4",
+    "electron": "44.3.0"
   }
 }
