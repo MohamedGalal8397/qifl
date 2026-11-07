@@ -2,12 +2,12 @@
 // Keep privileged Production content out of the ordinary renderer data model.
 const originalOpenEntry = openEntry;
 let credentialTimer, credentialExpiry;
-openEntry = async function (id, kind) {
+openEntry = async function (id, kind, record) {
   const entry = db.entries.find(e => e.id === id),
     production =
       entry?.kind === 'credential' &&
       ['production', 'prod'].includes(String(entry.environment).toLowerCase());
-  if (!production) return originalOpenEntry(id, kind);
+  if (!production) return originalOpenEntry(id, kind, record);
   formDialog(
     'Re-authenticate for Production',
     input('password', 'Current password', '', 'password', true) +
@@ -70,6 +70,51 @@ $('list').addEventListener('click', event => {
   const button = event.target.closest('[data-copy]');
   if (button) copySecret(db.entries.find(e => e.id === button.dataset.copy)?.secret);
 });
+async function copyText(value) {
+  if (!value) return;
+  try {
+    await desktopVault.copyText(value);
+    toast('اتنسخ.');
+  } catch (error) {
+    toast(errorText(error.message));
+  }
+}
+$('list').addEventListener('click', event => {
+  const text = event.target.closest('[data-copy-text]');
+  const user = event.target.closest('[data-copy-user]');
+  if (text) copyText(db.entries.find(e => e.id === text.dataset.copyText)?.body);
+  if (user) copyText(db.entries.find(e => e.id === user.dataset.copyUser)?.username);
+});
+function deleteProduction(id) {
+  formDialog(
+    'Delete Production credential',
+    input('password', 'Current password', '', 'password', true) +
+      '<p>This removes the credential permanently.</p>',
+    async values => {
+      const grant = await desktopVault.reauthenticate({ id, password: values.password });
+      credentialTokens[id] = grant.token;
+      const done = await commit(() => {
+        db.entries = db.entries.filter(e => e.id !== id);
+      });
+      delete credentialTokens[id];
+      return done;
+    }
+  );
+}
+// Called when the app is about to lock itself, so typed text is not lost.
+desktopVault.onAutoLock(async () => {
+  const draft = unsavedDraft();
+  if (draft) {
+    if (draft.id === undefined) delete draft.id;
+    await commit(() => {
+      db.formDraft = draft;
+    });
+  }
+  await commitQueue;
+  await writeQueue;
+  wipeCredential();
+  await desktopVault.lockAll();
+});
 async function refreshFromVault() {
   if (!db) return;
   db = await desktopVault.read();
@@ -100,7 +145,7 @@ async function newScratch() {
 const beforeEnhancedRender = render;
 render = function () {
   beforeEnhancedRender();
-  if (db) $('search').placeholder = view === 'expenses' ? 'Title, category or notes' : 'Search saved items';
+  if (db) $('search').placeholder = tr(view === 'expenses' ? 'ابحث في المصروفات' : 'ابحث في المحفوظات');
 };
 $('nav').addEventListener('click', event => {
   if (event.target.closest('[data-view="scratchpad"]')) openScratchWindow();

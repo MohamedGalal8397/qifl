@@ -373,7 +373,7 @@
           (!filters.branch || e.branchName.toLowerCase().includes(filters.branch.toLowerCase())) &&
           (!filters.start || e.deploymentDate >= filters.start) &&
           (!filters.end || e.deploymentDate <= filters.end) &&
-          (!filters.search || JSON.stringify(e).toLowerCase().includes(filters.search.toLowerCase()))
+          (!filters.search || Object.values(e).join(' ').toLowerCase().includes(filters.search.toLowerCase()))
       )
       .sort(
         (a, b) =>

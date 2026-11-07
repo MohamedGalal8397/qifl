@@ -174,6 +174,7 @@ pub fn validate(data: &mut Value) -> Result<()> {
             || !is_date(text(row, "due"))
             || !["once", "monthly", "yearly"].contains(&text(row, "repeat"))
             || !row.get("paid").is_some_and(Value::is_object)
+            || !(text(row, "endDate").is_empty() || is_date(text(row, "endDate")))
         {
             return Err(invalid("Invalid obligation"));
         }

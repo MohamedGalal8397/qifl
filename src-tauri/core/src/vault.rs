@@ -248,7 +248,12 @@ impl Vault {
         for old in locked {
             let id = old["id"].as_str().unwrap_or_default().to_string();
             let entries = incoming["entries"].as_array_mut().ok_or(Error::Corrupt)?;
-            let Some(next) = entries.iter_mut().find(|e| e["id"].as_str() == Some(id.as_str())) else { continue };
+            let Some(next) = entries.iter_mut().find(|e| e["id"].as_str() == Some(id.as_str())) else {
+                if !self.grant_valid(&id, tokens.get(&id).map(String::as_str), now_ms) {
+                    return Err(Error::ReauthRequired);
+                }
+                continue;
+            };
             if next.get("lockedProduction").is_some() {
                 if next["kind"] != old["kind"] || next["environment"] != old["environment"] {
                     return Err(Error::ReauthRequired);
@@ -947,6 +952,20 @@ mod tests {
         let mut view = vault.public().unwrap();
         view["entries"][0] = json!({"id": "p", "kind": "credential", "title": "x", "body": "", "environment": "Personal"});
         assert!(matches!(vault.save(view, &HashMap::new()), Err(Error::ReauthRequired)));
+    }
+
+    #[test]
+    fn deleting_production_needs_a_valid_grant() {
+        let fx = Fixture::new();
+        let mut vault = fx.vault();
+        vault.create(PASSWORD).unwrap();
+        add(&mut vault, production("p"));
+        let mut view = vault.public().unwrap();
+        view["entries"] = json!([]);
+        assert!(matches!(vault.save(view.clone(), &HashMap::new()), Err(Error::ReauthRequired)));
+        let grant = vault.reauthenticate("p", PASSWORD).unwrap();
+        let tokens = HashMap::from([("p".to_string(), grant["token"].as_str().unwrap().to_string())]);
+        assert!(titles(&vault.save(view, &tokens).unwrap()).is_empty());
     }
 
     #[test]

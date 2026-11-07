@@ -5,17 +5,21 @@ sections.push(
   ['scratchpad', '▧', 'Scratchpad'],
   ['spending', '◷', 'Actual expenses'],
   ['deployments', '↗', 'Deployments'],
-  ['audit', '▤', 'Audit log']
+  ['audit', '▤', 'Audit log'],
+  ['task', '☑', 'المهام']
 );
 $('nav').insertAdjacentHTML(
   'beforeend',
   sections
-    .slice(-4)
+    .slice(-5, -1)
     .map(
       ([id, icon, name]) => `<button data-view="${id}"><span class="nav-icon">${icon}</span>${name}</button>`
     )
     .join('')
 );
+$('nav')
+  .querySelector('[data-view="note"]')
+  .insertAdjacentHTML('afterend', '<button data-view="task"><span class="nav-icon">☑</span>المهام</button>');
 const host = document.createElement('section');
 host.id = 'featurePanel';
 host.hidden = true;
@@ -81,6 +85,12 @@ $('add').onclick = () =>
         : baseAdd();
 $('nav').addEventListener('click', () => {
   featurePage = 0;
+  deploymentFilters = {};
+  auditType = '';
+  listLimit = 60;
+  $('envFilter').value = '';
+  $('noteTypeFilter').value = '';
+  $('noteFolderFilter').value = '';
   if (featureViews.includes(view)) renderFeature();
 });
 function money(values) {
@@ -89,6 +99,34 @@ function money(values) {
       .map(([c, n]) => `${fmtAmount(n)} ${esc(c)}`)
       .join(' · ') || fmt(0)
   );
+}
+let auditType = '';
+const deployStatus = { DEPLOYED: 'Deployed', IN_PROGRESS: 'In progress', FAILED: 'Failed', ROLLED_BACK: 'Rolled back' };
+const auditEntities = {
+  entries: 'Item',
+  expenses: 'Obligation',
+  scratchpads: 'Scratchpad',
+  scratchFolders: 'Scratchpad folder',
+  noteFolders: 'Note folder',
+  transactions: 'Actual expense',
+  deployments: 'Deployment',
+  security: 'Security'
+};
+const auditActions = {
+  CREATE: 'Added',
+  UPDATE: 'Edited',
+  DELETE: 'Deleted',
+  RESTORE: 'Restored',
+  PASSWORD_CHANGED: 'Password changed',
+  PASSWORD_RESET: 'Password reset with recovery code',
+  RECOVERY_CODE_CREATED: 'Recovery code created',
+  DURESS_CONFIGURED: 'Duress password set',
+  DURESS_DISABLED: 'Duress password turned off'
+};
+function auditName(e) {
+  const row = (db[e.entityType] || []).find(x => x.id === e.entityId);
+  if (!row) return '';
+  return row.title || row.moduleName || String(row.body || '').split('\n')[0].slice(0, 60);
 }
 function page(rows, card) {
   featurePage = Math.min(featurePage, Math.max(0, Math.ceil(rows.length / 30) - 1));
@@ -103,7 +141,6 @@ function pager(n) {
   return `<div class="modal-actions">${featurePage ? button('prev', 'Previous') : ''}<span>${featurePage + 1} / ${Math.max(1, Math.ceil(n / 30))}</span>${(featurePage + 1) * 30 < n ? button('next', 'Next') : ''}</div>`;
 }
 function renderFeature() {
-  $('overviewBanner').hidden = true;
   $('stats').innerHTML = '';
   $('add').textContent =
     view === 'scratchpad' ? '＋ Quick note' : view === 'spending' ? '＋ Add expense' : '＋ Add deployment';
@@ -117,7 +154,7 @@ function renderFeature() {
           (!deploymentFilters.search || e.body.toLowerCase().includes(deploymentFilters.search.toLowerCase()))
       )
       .sort((a, b) => b.updated.localeCompare(a.updated));
-    host.innerHTML = `<div class="filters">${search}<label>Folder<select id="scratchFilter"><option value="">All folders</option>${db.scratchFolders.map(f => `<option value="${esc(f.id)}" ${folderFilter === f.id ? 'selected' : ''}>${esc(f.title)}</option>`).join('')}</select></label>${button('folder-new', 'New folder')}${folderFilter ? button('folder-rename', 'Rename folder', folderFilter) + button('folder-delete', 'Delete folder', folderFilter) : ''}</div><div class="modal-actions">${button('scratch-selected', 'Clear selected')}${button('scratch-all', 'Clear all temporary entries')}${button('note-folder', 'New permanent note folder')}</div><div class="cards">${page(rows, e => `<article class="card"><label class="checkbox"><input type="checkbox" data-select-scratch="${esc(e.id)}" ${selectedScratch.has(e.id) ? 'checked' : ''}> Select</label><p data-user-content dir="auto">${esc(e.body.slice(0, 220) || 'Empty scratchpad')}</p><small>${esc(e.updated)}</small><div class="card-actions">${button('scratch-edit', 'Open', e.id)}${button('scratch-convert', 'Convert to note', e.id)}${button('scratch-delete', 'Clear', e.id)}</div></article>`)}</div>${pager(rows.length)}`;
+    host.innerHTML = `<div class="filters">${search}<label>Folder<select id="scratchFilter"><option value="">All folders</option>${db.scratchFolders.map(f => `<option value="${esc(f.id)}" ${folderFilter === f.id ? 'selected' : ''}>${esc(f.title)}</option>`).join('')}</select></label>${button('folder-new', 'New folder')}${folderFilter ? button('folder-rename', 'Rename folder', folderFilter) + button('folder-delete', 'Delete folder', folderFilter) : ''}</div><div class="modal-actions">${button('scratch-selected', 'Clear selected')}${button('scratch-all', 'Clear all temporary entries')}</div><div class="cards">${page(rows, e => `<article class="card"><label class="checkbox"><input type="checkbox" data-select-scratch="${esc(e.id)}" ${selectedScratch.has(e.id) ? 'checked' : ''}> Select</label><p data-user-content dir="auto">${esc(e.body.slice(0, 220) || 'Empty scratchpad')}</p><small>${esc(whenText(e.updated))}</small><div class="card-actions">${button('scratch-edit', 'Open', e.id)}${button('scratch-convert', 'Convert to note', e.id)}${button('scratch-delete', 'Clear', e.id)}</div></article>`)}</div>${pager(rows.length)}`;
   } else if (view === 'spending') {
     if (!financeStart) {
       financeStart = localDate().slice(0, 7) + '-01';
@@ -126,7 +163,7 @@ function renderFeature() {
     const report = F.finance(db, financeStart, financeEnd, occurrences, localDate(), financeCategory);
     rows = report.actual.filter(e => F.expenseMatches(e, expenseQuery));
     $('stats').innerHTML =
-      stat('Actual spending', money(report.spent), `${report.actual.length} expenses`, '◷') +
+      stat('Actual spending', money(report.spent), `${fmt(report.actual.length)} ${tr('expenses')}`, '◷') +
       stat('Required payments', money(report.required), 'Due in selected period', '◷') +
       stat('Paid obligations', money(report.paid), 'Separate from actual expenses', '✓') +
       stat(
@@ -146,20 +183,32 @@ function renderFeature() {
     )}</div>${pager(rows.length)}<h3>Obligations in this date range</h3><p>Manage recurring bills and payments in the existing Expenses section.</p><div class="cards">${report.obligations.slice(0, 30).map(expenseCard).join('')}</div>${report.obligations.length > 30 ? '<p>More obligations are available in Expenses.</p>' : ''}`;
   } else if (view === 'deployments') {
     rows = F.deployments(db.deployments, deploymentFilters);
-    const latest = new Map();
-    for (const e of F.deployments(db.deployments))
-      if (!latest.has(e.moduleName + '|' + e.environment))
-        latest.set(e.moduleName + '|' + e.environment, e.id);
-    host.innerHTML = `<div class="filters">${search}<label>Environment<select id="deployEnv"><option value="">All environments</option>${['Development', 'Staging', 'Production'].map(e => `<option value="${esc(e)}" ${deploymentFilters.environment === e ? 'selected' : ''}>${e}</option>`).join('')}</select></label><label>Module<input id="deployModule" value="${esc(deploymentFilters.module || '')}"></label><label>Branch<input id="deployBranch" value="${esc(deploymentFilters.branch || '')}"></label><label>From<input id="deployStart" type="date" value="${esc(deploymentFilters.start || '')}"></label><label>To<input id="deployEnd" type="date" value="${esc(deploymentFilters.end || '')}"></label></div><p>Development = DEV · Staging = UAT · Production = PROD. Latest marks the newest recorded attempt; failed or rolled-back attempts do not establish what is running.</p><div class="cards">${page(rows, e => `<article class="card"><span class="badge">${esc(e.environment)} · ${esc(e.status)}${latest.get(e.moduleName + '|' + e.environment) === e.id ? ' · Latest' : ''}</span><h3 data-user-content>${esc(e.moduleName)}</h3><p data-user-content>${esc(e.branchName)} · ${esc(e.version)} · ${esc(e.commitHash)}</p><p>${esc(e.deploymentDate)} ${esc(e.deploymentTime)}</p><p data-user-content>${esc(e.deployer)} · ${esc(e.notes)}</p><div class="card-actions">${button('deployment-edit', 'Edit', e.id)}${button('deployment-delete', 'Delete', e.id)}</div></article>`)}</div>${pager(rows.length)}`;
+    const running = new Map();
+    for (const e of F.deployments(db.deployments).filter(e => e.status === 'DEPLOYED'))
+      if (!running.has(e.moduleName + '|' + e.environment)) running.set(e.moduleName + '|' + e.environment, e.id);
+    const parts = (...values) => values.filter(Boolean).map(esc).join(' · ');
+    host.innerHTML = `<div class="filters">${search}<label>Environment<select id="deployEnv"><option value="">All environments</option>${['Development', 'Staging', 'Production'].map(e => `<option value="${esc(e)}" ${deploymentFilters.environment === e ? 'selected' : ''}>${e}</option>`).join('')}</select></label><label>Module<input id="deployModule" value="${esc(deploymentFilters.module || '')}"></label><label>Branch<input id="deployBranch" value="${esc(deploymentFilters.branch || '')}"></label><label>From<input id="deployStart" type="date" value="${esc(deploymentFilters.start || '')}"></label><label>To<input id="deployEnd" type="date" value="${esc(deploymentFilters.end || '')}"></label></div><div class="cards">${page(rows, e => `<article class="card"><div class="card-top"><span class="badge">${esc(e.environment)}</span><span class="badge ${e.status === 'DEPLOYED' ? 'green' : ['FAILED', 'ROLLED_BACK'].includes(e.status) ? 'red' : ''}">${esc(deployStatus[e.status] || e.status)}</span>${running.get(e.moduleName + '|' + e.environment) === e.id ? '<span class="badge green">Running now</span>' : ''}</div><h3 data-user-content dir="auto">${esc(e.moduleName)}</h3><p data-user-content dir="ltr">${parts(e.branchName, e.version, e.commitHash)}</p><p class="help">${parts(e.deploymentDate, e.deploymentTime, e.deployer)}</p>${e.notes ? `<p data-user-content dir="auto">${esc(e.notes)}</p>` : ''}<div class="card-actions">${button('deployment-clone', 'Repeat', e.id)}${button('deployment-edit', 'Edit', e.id)}${button('deployment-delete', 'Delete', e.id)}</div></article>`)}</div>${pager(rows.length)}`;
   } else {
+    const term = (deploymentFilters.search || '').toLowerCase();
     rows = [...db.audit]
       .reverse()
+      .filter(e => !auditType || e.entityType === auditType)
       .filter(
         e =>
-          !deploymentFilters.search ||
-          JSON.stringify(e).toLowerCase().includes(deploymentFilters.search.toLowerCase())
+          !term ||
+          [tr(auditActions[e.action] || e.action), tr(auditEntities[e.entityType] || e.entityType), auditName(e)]
+            .join(' ')
+            .toLowerCase()
+            .includes(term)
       );
-    host.innerHTML = `${search}<p>Local vault activity. Secret values and query text are excluded from this log.</p>${page(rows, e => `<article class="card"><b>${esc(e.action)} · ${esc(e.entityType)}</b><p>${esc(e.timestamp)} · ${esc(e.userId)}</p><small>${esc(e.entityId)}</small><p>${esc(JSON.stringify(e.metadata || {}))}</p></article>`)}${pager(rows.length)}`;
+    let lastDay = '';
+    host.innerHTML = `<div class="filters">${search}<label>Type<select id="auditType"><option value="">All types</option>${Object.entries(auditEntities).map(([k, v]) => `<option value="${k}" ${auditType === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div><p class="help">Passwords and note text are never written to this log.</p><div class="audit-list">${page(rows, e => {
+      const day = whenText(e.timestamp, true),
+        heading = day !== lastDay ? `<h3 class="audit-day">${esc(day)}</h3>` : '';
+      lastDay = day;
+      const time = new Intl.DateTimeFormat(locale(), { timeStyle: 'short' }).format(new Date(e.timestamp));
+      return `${heading}<div class="audit-row"><time>${esc(time)}</time><b>${esc(auditActions[e.action] || e.action)}</b><span>${esc(auditEntities[e.entityType] || e.entityType)}</span><span class="audit-name" data-user-content dir="auto">${esc(auditName(e))}</span>${e.metadata?.sensitiveFieldsChanged ? '<small>Private data changed</small>' : ''}</div>`;
+    })}</div>${pager(rows.length)}`;
   }
   $('count').textContent = fmt(rows.length);
   host.querySelectorAll('input:not([type=checkbox]),select').forEach(
@@ -169,6 +218,7 @@ function renderFeature() {
         if (id === 'expenseTextSearch') expenseQuery = input.value;
         else if (id === 'featureSearch') deploymentFilters.search = input.value;
         else if (id === 'scratchFilter') folderFilter = input.value;
+        else if (id === 'auditType') auditType = input.value;
         else if (id === 'financeMonth' && input.value) {
           const [y, m] = input.value.split('-').map(Number);
           financeStart = input.value + '-01';
@@ -190,6 +240,18 @@ function renderFeature() {
         renderFeature();
       })
   );
+  for (const id of ['featureSearch', 'expenseTextSearch', 'deployModule', 'deployBranch']) {
+    const box = $(id);
+    if (box) box.oninput = () => {
+      clearTimeout(renderFeature.typing);
+      renderFeature.typing = setTimeout(() => {
+        box.onchange();
+        const next = $(id);
+        next?.focus();
+        next?.setSelectionRange(next.value.length, next.value.length);
+      }, 250);
+    };
+  }
   host
     .querySelectorAll('[data-select-scratch]')
     .forEach(
@@ -237,8 +299,8 @@ function formDialog(title, fields, onSave) {
 }
 const input = (name, label, value = '', type = 'text', required = false) =>
   `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${required ? 'required' : ''} ${type === 'number' ? 'min="0.01" max="1000000000000" step="0.01"' : ''}></label>`;
-const select = (name, label, values, value) =>
-  `<label>${label}<select name="${name}">${values.map(v => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
+const select = (name, label, values, value, labels = {}) =>
+  `<label>${label}<select name="${name}">${values.map(v => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(labels[v] || v)}</option>`).join('')}</select></label>`;
 function transactionEditor(id) {
   const e = db.transactions.find(e => e.id === id) || {};
   formDialog(
@@ -268,8 +330,9 @@ function transactionEditor(id) {
     }
   );
 }
-function deploymentEditor(id) {
-  const e = db.deployments.find(e => e.id === id) || {};
+function deploymentEditor(id, repeatOf) {
+  const source = db.deployments.find(e => e.id === (id || repeatOf)) || {};
+  const e = repeatOf ? { ...source, id: undefined, createdAt: undefined, deploymentDate: '', deploymentTime: '', commitHash: '', status: 'DEPLOYED', notes: '' } : source;
   formDialog(
     'Deployment record',
     input('moduleName', 'Module', e.moduleName, 'text', true) +
@@ -277,7 +340,7 @@ function deploymentEditor(id) {
       input('branchName', 'Branch', e.branchName, 'text', true) +
       input('deploymentDate', 'Deployment date', e.deploymentDate || localDate(), 'date', true) +
       input('deploymentTime', 'Time (optional)', e.deploymentTime, 'time') +
-      select('status', 'Status', ['DEPLOYED', 'IN_PROGRESS', 'FAILED', 'ROLLED_BACK'], e.status) +
+      select('status', 'Status', ['DEPLOYED', 'IN_PROGRESS', 'FAILED', 'ROLLED_BACK'], e.status, deployStatus) +
       input('version', 'Version / tag', e.version) +
       input('commitHash', 'Commit hash', e.commitHash) +
       input('deployer', 'Deployer', e.deployer) +
@@ -307,6 +370,7 @@ async function featureAction(action, id) {
   }
   if (action === 'scratch-edit') return scratchEdit(id);
   if (action === 'transaction-edit') return transactionEditor(id);
+  if (action === 'deployment-clone') return deploymentEditor(null, id);
   if (action === 'deployment-edit') return deploymentEditor(id);
   if (action === 'folder-new' || action === 'folder-rename' || action === 'note-folder')
     return formDialog(
@@ -437,6 +501,32 @@ function showRecoveryCode(code, onDone) {
   };
   dialog.showModal();
 }
+function noteFolderForm(title, value, apply) {
+  formDialog(title, input('title', 'Folder name', value, 'text', true), values =>
+    commit(() => apply(values.title.trim()))
+  );
+}
+$('noteFolderNew').onclick = () =>
+  noteFolderForm('New folder', '', title => {
+    if (!title) throw Error('Name required');
+    db.noteFolders.push({ id: crypto.randomUUID(), title });
+  });
+$('noteFolderRename').onclick = () => {
+  const id = $('noteFolderFilter').value;
+  noteFolderForm('Rename folder', db.noteFolders.find(f => f.id === id)?.title, title => {
+    if (!title) throw Error('Name required');
+    db.noteFolders.find(f => f.id === id).title = title;
+  });
+};
+$('noteFolderDelete').onclick = async () => {
+  const id = $('noteFolderFilter').value;
+  if (!confirm('Delete this folder? Its notes stay and move to No folder.')) return;
+  $('noteFolderFilter').value = '';
+  await commit(() => {
+    db.noteFolders = db.noteFolders.filter(f => f.id !== id);
+    for (const e of db.entries) if (e.folderId === id) e.folderId = '';
+  });
+};
 $('changePassword').onclick = () =>
   formDialog(
     'Change password',

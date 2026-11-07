@@ -72,24 +72,9 @@
             </div>
             <button id="add" class="primary">＋ إضافة جديدة</button>
           </div>
+          <section id="todayPanel" hidden></section>
           <section id="stats" class="stats"></section>
-          <section id="overviewBanner" class="banner">
-            <div>
-              <span class="pill">دفترك اليومي</span>
-              <h2>أفكار أقل في بالك.<br />مساحة أكبر ليومك.</h2>
-              <p>احفظ التفاصيل هنا، وارجع لها وقت ما تحتاج.</p>
-              <button id="quickNote" class="dark-button">＋ اكتب ملاحظة</button>
-            </div>
-            <div class="paper-art">
-              <div class="paper">
-                <span>خطوة بخطوة</span><b>يومك مترتب ✓</b>
-                <hr />
-                <hr />
-                <hr />
-                <div>✦</div>
-              </div>
-            </div>
-          </section>
+          
           <div class="section-heading">
             <h2 id="listTitle">آخر الإضافات</h2>
             <span id="count"></span>
@@ -109,6 +94,15 @@
               <option value="query">استعلام</option>
               <option value="task">مهمة</option>
               <option value="other">أخرى</option></select
+            ><select id="noteFolderFilter" hidden aria-label="الفولدر"></select
+            ><button id="noteFolderNew" type="button" class="ghost" hidden>＋ فولدر</button
+            ><button id="noteFolderRename" type="button" class="ghost" hidden>إعادة تسمية</button
+            ><button id="noteFolderDelete" type="button" class="ghost" hidden>حذف الفولدر</button
+            ><select id="taskFilter" hidden aria-label="حالة المهام">
+              <option value="open">المفتوحة</option>
+              <option value="overdue">المتأخرة</option>
+              <option value="done">المنتهية</option>
+              <option value="all">الكل</option></select
             ><select id="expensePeriod" hidden aria-label="فترة المصروفات">
               <option value="month">الشهر</option>
               <option value="year">السنة</option></select
@@ -238,6 +232,7 @@
               <option value="monthly">كل شهر</option>
               <option value="yearly">كل سنة</option>
             </select></label
+          ><label>آخر موعد (اختياري)<input id="endDate" type="date" /></label
           ><label class="full"
             >التصنيف<select id="category">
               <option>منزل وفواتير</option>
@@ -303,5 +298,6 @@
     <script src="privacy.js"></script>
     <script src="scratchpad.js"></script>
     <script src="enhancements-ui.js"></script>
+    <script src="today.js"></script>
   </body>
 </html>

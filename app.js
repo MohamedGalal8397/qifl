@@ -31,6 +31,12 @@ const toast = message => {
   toast.timer = setTimeout(() => ($('toast').hidden = true), 4000);
 };
 const errorText = message => window.vaultError(message);
+// Local date and time for display. Stored timestamps stay in UTC.
+function whenText(iso, dateOnly = false) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(locale(), dateOnly ? { dateStyle: 'medium' } : { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+}
 function migrateSections(data) {
   let changed = false;
   for (const entry of data.entries) {
@@ -149,6 +155,17 @@ function enterApp(data) {
   $('gate').hidden = true;
   $('app').hidden = false;
   render();
+  restoreDraft();
+}
+// Brings back text the auto-lock saved, then removes it from the notebook.
+async function restoreDraft() {
+  const draft = db.formDraft;
+  if (!draft) return;
+  await commit(() => {
+    db.formDraft = null;
+  });
+  openEntry(draft.id || null, draft.kind, draft);
+  toast('رجعنا لك التعديلات اللي ماكانتش محفوظة قبل القفل.');
 }
 $('unlockForm').onsubmit = async e => {
   e.preventDefault();
@@ -227,11 +244,69 @@ function occurrences(expenses, period, selected) {
       if (date < e.due) continue;
       if (e.repeat === 'once' && (year !== sy || m !== sm)) continue;
       if (e.repeat === 'yearly' && m !== sm) continue;
+      if (e.endDate && date > e.endDate) continue;
       result.push({ ...e, date, isPaid: !!e.paid[date] });
     }
   }
   return result.sort((a, b) => a.date.localeCompare(b.date));
 }
+// Every unpaid installment before today, across all months and not just the selected one.
+function overdueOccurrences() {
+  const today = localDate(),
+    rows = [];
+  const earliest = db.expenses.reduce((first, e) => (e.due < first ? e.due : first), today);
+  let [year, month] = earliest.split('-').map(Number);
+  for (let guard = 0; guard < 600; guard++) {
+    const key = `${year}-${String(month).padStart(2, '0')}`;
+    if (key > today.slice(0, 7)) break;
+    rows.push(...occurrences(db.expenses, 'month', key).filter(o => !o.isPaid && o.date < today));
+    if (++month === 13) {
+      month = 1;
+      year++;
+    }
+  }
+  return rows.sort((a, b) => a.date.localeCompare(b.date));
+}
+const isTask = e => e.kind === 'note' && e.noteType === 'task';
+const dueTime = e => (e.date ? new Date(e.date.length > 10 ? e.date : e.date + 'T23:59').getTime() : Infinity);
+const taskOverdue = e => isTask(e) && !e.done && dueTime(e) < Date.now();
+const byTaskUrgency = (a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || dueTime(a) - dueTime(b);
+const MEETING_GRACE_MS = 30 * 60000;
+// The next time a meeting happens, or null if it has finished.
+function nextMeeting(e) {
+  if (['COMPLETED', 'CANCELLED'].includes(e.meetingStatus) || !e.meetingTime) return null;
+  const [hour, minute] = e.meetingTime.split(':').map(Number),
+    limit = Date.now() - MEETING_GRACE_MS;
+  if (e.meetingFrequency === 'DAILY') {
+    const at = new Date();
+    at.setHours(hour, minute, 0, 0);
+    if (at.getTime() < limit) at.setDate(at.getDate() + 1);
+    return at;
+  }
+  const at = new Date(`${e.meetingDate}T${e.meetingTime}`);
+  return at.getTime() >= limit ? at : null;
+}
+function meetingWhen(at) {
+  const day = localDate(at),
+    tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const time = new Intl.DateTimeFormat(locale(), { hour: 'numeric', minute: '2-digit' }).format(at);
+  if (day === localDate()) return `${tr('النهارده')} ${time}`;
+  if (day === localDate(tomorrow)) return `${tr('بكرة')} ${time}`;
+  return `${new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short' }).format(at)} ${time}`;
+}
+function meetingLine(e) {
+  const at = nextMeeting(e);
+  if (at) return meetingWhen(at) + (e.meetingFrequency === 'DAILY' ? ` · ${tr('يوميًا')}` : '');
+  if (e.meetingStatus === 'CANCELLED') return tr('ملغي');
+  if (e.meetingStatus === 'COMPLETED') return tr('انتهى');
+  return e.meetingTime ? tr('فات موعده') : tr('بدون موعد');
+}
+const SQL_WORDS =
+  /\b(select|from|where|join|left|right|inner|outer|on|group|order|by|having|limit|offset|insert|into|values|update|set|delete|create|table|and|or|not|in|as|distinct|union|with|case|when|then|else|end|null|is|like|between|desc|asc)\b/gi;
+// Runs on already-escaped text, so it can only add these highlight tags.
+const highlightSql = escaped => escaped.replace(SQL_WORDS, '<b class="sql-word">$1</b>');
+let listLimit = 60;
 function render() {
   const expense = view === 'expenses';
   document
@@ -240,18 +315,32 @@ function render() {
   const name = sections.find(s => s[0] === view)[2];
   $('crumb').textContent = name;
   $('pageTitle').innerHTML =
-    view === 'all' ? 'كل حاجة في مكانها<span>.</span>' : esc(name) + '<span>.</span>';
+    view === 'all' ? 'يومك النهارده<span>.</span>' : esc(name) + '<span>.</span>';
   $('subtitle').textContent = expense
     ? 'تابع اللي دفعته واللي عليك، شهر بشهر وعلى مدار السنة.'
-    : 'احفظ التفاصيل هنا، وارجع لها وقت ما تحتاج.';
-  $('overviewBanner').hidden = view !== 'all';
+    : view === 'all'
+      ? 'اللي محتاج انتباهك دلوقتي.'
+      : view === 'task'
+        ? 'ابدأ بالمتأخر، وبعدها اللي عليه الدور.'
+        : 'احفظ التفاصيل هنا، وارجع لها وقت ما تحتاج.';
   $('envFilter').hidden = expense;
   $('noteTypeFilter').hidden = view !== 'note';
+  $('noteFolderFilter').hidden = view !== 'note';
+  $('taskFilter').hidden = view !== 'task';
+  const chosenFolder = db.noteFolders.some(f => f.id === $('noteFolderFilter').value)
+    ? $('noteFolderFilter').value
+    : '';
+  $('noteFolderFilter').innerHTML =
+    `<option value="">${tr('كل الفولدرات')}</option>` +
+    db.noteFolders.map(f => `<option value="${esc(f.id)}">${esc(f.title)}</option>`).join('');
+  $('noteFolderFilter').value = chosenFolder;
+  $('noteFolderNew').hidden = view !== 'note';
+  $('noteFolderRename').hidden = $('noteFolderDelete').hidden = view !== 'note' || !chosenFolder;
   ['expensePeriod', 'month', 'expenseStatus'].forEach(id => ($(id).hidden = !expense));
   $('add').textContent = expense ? '＋ إضافة مصروف' : '＋ إضافة جديدة';
   $('listTitle').textContent = expense ? 'التزامات الفترة' : view === 'all' ? 'آخر الإضافات' : 'المحفوظات';
-  const all = occurrences(db.expenses, 'month', localDate().slice(0, 7));
   if (expense) {
+    const overdue = overdueOccurrences();
     const list = occurrences(db.expenses, $('expensePeriod').value, $('month').value);
     $('stats').innerHTML =
       stat('إجمالي المستحق', totals(list), 'المبالغ منفصلة حسب العملة', '◷') +
@@ -259,8 +348,8 @@ function render() {
       stat('متبقي للدفع', totals(list.filter(o => !o.isPaid)), 'التزامات الفترة المختارة', '↗') +
       stat(
         'متأخر',
-        totals(list.filter(o => !o.isPaid && o.date < localDate())),
-        'تجاوز تاريخ الاستحقاق',
+        totals(overdue),
+        'كل الأقساط المتأخرة، من أي شهر',
         '!'
       );
     const filtered = list.filter(
@@ -268,33 +357,63 @@ function render() {
         VaultFeatures.expenseMatches(o, $('search').value) &&
         ($('expenseStatus').value === 'all' || o.isPaid === ($('expenseStatus').value === 'paid'))
     );
-    $('list').innerHTML = filtered.map(expenseCard).join('');
-    $('count').textContent = fmt(filtered.length) + ' قسط';
+    const showUnpaid = $('expenseStatus').value !== 'paid';
+    const older = overdue.filter(
+      o =>
+        showUnpaid &&
+        VaultFeatures.expenseMatches(o, $('search').value) &&
+        !filtered.some(row => row.id === o.id && row.date === o.date)
+    );
+    const today = localDate();
+    const rows = [...older, ...filtered].sort(
+      (a, b) =>
+        (!a.isPaid && a.date < today ? 0 : 1) - (!b.isPaid && b.date < today ? 0 : 1) ||
+        a.date.localeCompare(b.date)
+    );
+    const notice = overdue.length
+      ? `<div class="overdue-bar"><span>${tr('عليك')} ${fmt(overdue.length)} ${tr('قسط متأخر')}</span><button data-action="payAllOverdue">${tr('تسجيل الكل كمدفوع')}</button></div>`
+      : '';
+    $('list').innerHTML = notice + rows.map(expenseCard).join('');
+    $('count').textContent = fmt(rows.length) + ' قسط';
   } else {
-    $('stats').innerHTML =
-      stat('كل المحفوظات', fmt(db.entries.length), 'كل تفاصيلك في مكان واحد', '▤') +
-      stat(
-        'مهام متبقية',
-        fmt(db.entries.filter(e => e.kind === 'note' && e.noteType === 'task' && !e.done).length),
-        'خطوة صغيرة كل يوم',
-        '☑'
-      ) +
-      stat('مصروفات الشهر', totals(all.filter(o => !o.isPaid)), 'متبقي للدفع هذا الشهر', '◷') +
-      stat('المفضلة', fmt(db.entries.filter(e => e.favorite).length), 'حاجاتك المهمة قريبة منك', '☆');
+    $('stats').innerHTML = '';
     const q = $('search').value.toLowerCase(),
       env = $('envFilter').value;
+    const taskView = $('taskFilter').value;
+    const inView = e =>
+      view === 'all' ||
+      (view === 'favorite' && e.favorite) ||
+      (view === 'task' ? isTask(e) : e.kind === view);
     const list = db.entries
       .filter(
         e =>
-          (view === 'all' || (view === 'favorite' && e.favorite) || e.kind === view) &&
+          inView(e) &&
           (view !== 'note' || !$('noteTypeFilter').value || e.noteType === $('noteTypeFilter').value) &&
+          (view !== 'note' || !chosenFolder || e.folderId === chosenFolder) &&
+          (view !== 'task' ||
+            taskView === 'all' ||
+            (taskView === 'open' && !e.done) ||
+            (taskView === 'overdue' && taskOverdue(e)) ||
+            (taskView === 'done' && e.done)) &&
           (!env || e.environment === env) &&
           (e.title + ' ' + e.body + ' ' + e.environment + ' ' + e.url + ' ' + e.username)
             .toLowerCase()
             .includes(q)
       )
-      .sort((a, b) => b.updated.localeCompare(a.updated));
-    $('list').innerHTML = list.map(entryCard).join('');
+      .sort((a, b) => {
+        if (view === 'task') return byTaskUrgency(a, b);
+        if (view === 'meeting') {
+          const at = e => nextMeeting(e)?.getTime() ?? Infinity;
+          return at(a) - at(b) || b.updated.localeCompare(a.updated);
+        }
+        return b.updated.localeCompare(a.updated);
+      });
+    const limit = view === 'all' && !q ? 12 : listLimit;
+    const more =
+      list.length > limit
+        ? `<button class="show-more" data-action="more">${tr('عرض المزيد')}</button>`
+        : '';
+    $('list').innerHTML = list.slice(0, limit).map(entryCard).join('') + (view === 'all' ? '' : more);
     $('count').textContent = fmt(list.length) + ' عنصر';
   }
   if (!$('list').innerHTML)
@@ -311,19 +430,41 @@ function safeURL(url) {
 }
 function entryCard(e) {
   const type = types.find(t => t[0] === e.kind),
-    url = safeURL(e.url);
-  return `<article class="card ${e.kind === 'note' && e.noteType === 'task' && e.done ? 'done' : ''}"><div class="card-top"><span class="badge green">${type[1]} <span>${e.kind === 'note' ? noteTypeLabel(e.noteType) : type[2]}</span></span><span class="badge">${esc(e.environment)}</span></div><h3 data-user-content dir="auto">${e.favorite ? '☆ ' : ''}${esc(e.title)}</h3><div class="preview" data-user-content ${e.kind === 'note' && e.noteType === 'query' ? 'dir="auto"' : ''}>${e.kind === 'credential' || e.imported ? esc(tr('محتوى خاص — افتح العنصر لعرضه')) : esc(e.body.slice(0, 220) || e.url || tr('بدون تفاصيل إضافية'))}</div>${e.kind === 'meeting' ? `<p class="help">${esc(e.meetingStatus || 'PROCESSING')} | ${esc(e.meetingFrequency === 'DAILY' ? 'Daily | ' + e.meetingTime : '')}</p>` : ''}${e.date ? `<p class="help">◷ ${esc(e.date.replace('T', ' · '))}</p>` : ''}<div class="card-bottom"><span>${esc(e.updated.slice(0, 10))}</span><div class="card-actions">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">فتح ↗</a>` : ''}${e.kind === 'note' && e.noteType === 'task' ? `<button data-action="done" data-id="${esc(e.id)}">${e.done ? 'إعادة فتح' : '✓ تم'}</button>` : ''}${e.kind === 'note' && e.noteType === 'query' ? `<button data-history="${esc(e.id)}">History</button>` : ''}${e.kind === 'credential' && e.secret ? `<button data-copy="${esc(e.id)}">نسخ كلمة المرور</button>` : ''}<button data-action="edit" data-id="${esc(e.id)}">عرض / تعديل</button><button class="danger" data-action="delete" data-id="${esc(e.id)}" aria-label="حذف">×</button></div></div></article>`;
+    url = safeURL(e.url),
+    query = e.kind === 'note' && e.noteType === 'query',
+    task = isTask(e),
+    late = taskOverdue(e),
+    folder = e.kind === 'note' && db.noteFolders.find(f => f.id === e.folderId),
+    id = esc(e.id);
+  const privateText = e.kind === 'credential' || e.imported;
+  const preview =
+    e.kind === 'credential' && e.username && !e.imported
+      ? `<div class="preview" data-user-content dir="ltr">${esc(e.username)}</div>`
+      : privateText
+        ? `<div class="preview" data-user-content>${esc(tr('محتوى خاص — افتح العنصر لعرضه'))}</div>`
+        : query
+          ? `<pre class="preview code" data-user-content dir="ltr">${highlightSql(esc(e.body.slice(0, 400)))}</pre>`
+          : e.kind === 'meeting'
+            ? e.body
+              ? `<div class="preview" data-user-content dir="auto">${esc(e.body.slice(0, 220))}</div>`
+              : ''
+            : `<div class="preview" data-user-content dir="auto">${esc(e.body.slice(0, 220) || e.url || tr('بدون تفاصيل إضافية'))}</div>`;
+  return `<article class="card ${task && e.done ? 'done' : ''}"><div class="card-top"><span class="badge green">${type[1]} <span>${e.kind === 'note' ? noteTypeLabel(e.noteType) : type[2]}</span></span>${late ? `<span class="badge red">${tr('متأخرة')}</span>` : ''}${folder ? `<span class="badge" data-user-content dir="auto">${esc(folder.title)}</span>` : ''}${e.environment ? `<span class="badge">${esc(e.environment)}</span>` : ''}<button class="star" data-action="favorite" data-id="${id}" aria-label="${tr('تثبيت في المفضلة')}" aria-pressed="${!!e.favorite}">${e.favorite ? '★' : '☆'}</button></div><h3 data-user-content dir="auto">${esc(e.title)}</h3>${preview}${e.kind === 'meeting' ? `<p class="help">◷ ${esc(meetingLine(e))}</p>` : e.date ? `<p class="help">◷ ${esc(e.date.replace('T', ' · '))}</p>` : ''}<div class="card-bottom"><span>${esc(whenText(e.updated, true))}</span><div class="card-actions">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${e.kind === 'meeting' ? tr('انضم') : tr('فتح')} ↗</a>` : ''}${task ? `<button data-action="done" data-id="${id}">${e.done ? 'إعادة فتح' : '✓ تم'}</button>` : ''}${query ? `<button data-copy-text="${id}">${tr('نسخ')}</button><button data-history="${id}">${tr('السجل')}</button>` : ''}${e.kind === 'credential' && e.username ? `<button data-copy-user="${id}">${tr('نسخ المستخدم')}</button>` : ''}${e.kind === 'credential' && e.secret ? `<button data-copy="${id}">نسخ كلمة المرور</button>` : ''}<button data-action="edit" data-id="${id}">عرض / تعديل</button><button class="danger" data-action="delete" data-id="${id}" aria-label="حذف">×</button></div></div></article>`;
 }
 function expenseCard(e) {
-  return `<article class="card"><div class="card-top"><span class="badge">${esc(e.category)}</span><span class="badge ${e.isPaid ? 'green' : 'red'}">${e.isPaid ? '✓ مدفوع' : e.date < localDate() ? 'متأخر' : 'مطلوب'}</span></div><h3 data-user-content dir="auto">${esc(e.title)}</h3><div class="amount">${fmtAmount(e.amount)} <small>${esc(e.currency)}</small></div><p class="help">${esc(e.date)} · <span>${{ once: 'مرة واحدة', monthly: 'شهري', yearly: 'سنوي' }[e.repeat]}</span></p><div class="preview" data-user-content dir="auto">${esc(e.note)}</div><div class="card-bottom"><div class="card-actions"><button data-action="pay" data-id="${esc(e.id)}" data-date="${e.date}">${e.isPaid ? 'إلغاء الدفع' : '✓ تسجيل الدفع'}</button><button data-action="editExpense" data-id="${esc(e.id)}">تعديل</button><button class="danger" data-action="deleteExpense" data-id="${esc(e.id)}">حذف</button></div></div></article>`;
+  return `<article class="card"><div class="card-top"><span class="badge">${esc(e.category)}</span><span class="badge ${e.isPaid ? 'green' : 'red'}">${e.isPaid ? '✓ مدفوع' : e.date < localDate() ? 'متأخر' : 'مطلوب'}</span></div><h3 data-user-content dir="auto">${esc(e.title)}</h3><div class="amount">${fmtAmount(e.amount)} <small>${esc(e.currency)}</small></div><p class="help">${esc(e.date)} · <span>${{ once: 'مرة واحدة', monthly: 'شهري', yearly: 'سنوي' }[e.repeat]}</span>${e.endDate ? ` · <span>${tr('ينتهي')} ${esc(e.endDate)}</span>` : ''}</p><div class="preview" data-user-content dir="auto">${esc(e.note)}</div><div class="card-bottom"><div class="card-actions"><button data-action="pay" data-id="${esc(e.id)}" data-date="${e.date}">${e.isPaid ? 'إلغاء الدفع' : '✓ تسجيل الدفع'}</button>${e.repeat !== 'once' && !e.endDate ? `<button data-action="stopExpense" data-id="${esc(e.id)}">${tr('إيقاف التكرار')}</button>` : ''}<button data-action="editExpense" data-id="${esc(e.id)}">تعديل</button><button class="danger" data-action="deleteExpense" data-id="${esc(e.id)}">حذف</button></div></div></article>`;
 }
-['search', 'envFilter', 'noteTypeFilter', 'expensePeriod', 'month', 'expenseStatus'].forEach(id =>
+['search', 'envFilter', 'noteTypeFilter', 'noteFolderFilter', 'taskFilter', 'expensePeriod', 'month', 'expenseStatus'].forEach(id =>
   $(id).addEventListener('input', render)
 );
 function fields() {
   const kind = $('kind').value;
   $('usernameField').hidden = $('secretField').hidden = kind !== 'credential';
   $('urlField').hidden = ['task', 'query', 'note'].includes(kind);
+  // A hidden field must never block saving or be saved by accident.
+  $('url').disabled = $('urlField').hidden;
+  $('username').disabled = $('secret').disabled = kind !== 'credential';
+  $('body').classList.toggle('code', kind === 'note' && $('noteType').value === 'query');
   $('noteTypeField').hidden = kind !== 'note';
   $('dateField').hidden = !(kind === 'meeting' || (kind === 'note' && $('noteType').value === 'task'));
   meetingFields();
@@ -338,8 +479,8 @@ function openEntry(id, kind, record) {
   $('kind').value = e?.kind || kind || (types.some(t => t[0] === view) ? view : 'note');
   for (const f of ['title', 'body', 'url', 'username', 'secret', 'date']) $(f).value = e?.[f] || '';
   $('environment').value = e ? e.environment || '' : $('kind').value === 'meeting' ? '' : 'Personal';
-  $('favorite').checked = e?.favorite || false;
-  $('noteType').value = e?.noteType || 'other';
+  $('favorite').checked = e?.favorite || (!e && view === 'favorite');
+  $('noteType').value = e?.noteType || (view === 'task' ? 'task' : 'other');
   $('meetingFrequency').value = e?.meetingFrequency || 'ONCE';
   $('meetingTime').value = e?.meetingTime || (e?.date || '').slice(11, 16);
   $('meetingStatus').value = e?.meetingStatus || 'PROCESSING';
@@ -347,6 +488,31 @@ function openEntry(id, kind, record) {
   $('editorTitle').textContent = e ? 'عرض وتعديل' : 'إضافة جديدة';
   fields();
   $('editor').showModal();
+  $('editor').dataset.snapshot = draftText();
+}
+const draftFields = ['title', 'body', 'url', 'username', 'date', 'kind', 'noteType', 'environment', 'noteFolder'];
+const draftText = () => JSON.stringify(draftFields.map(f => $(f).value).concat($('secret').value));
+// Unsaved editor text, kept inside the encrypted notebook when the app locks itself.
+function unsavedDraft() {
+  if (!$('editor').open || $('editor').dataset.snapshot === draftText()) return null;
+  const id = $('entryId').value;
+  if (credentialTokens[id]) return null;
+  const old = db.entries.find(e => e.id === id);
+  return {
+    ...old,
+    id: id || undefined,
+    title: $('title').value,
+    body: $('body').value,
+    url: $('url').value,
+    username: $('username').value,
+    secret: $('secret').value,
+    date: $('date').value,
+    kind: $('kind').value,
+    noteType: $('noteType').value,
+    environment: $('environment').value,
+    folderId: $('noteFolder').value,
+    favorite: $('favorite').checked
+  };
 }
 function openExpense(id) {
   $('expenseForm').reset();
@@ -359,10 +525,10 @@ function openExpense(id) {
   $('currency').value = e?.currency || 'EGP';
   $('category').value = e?.category || 'منزل وفواتير';
   $('expenseNote').value = e?.note || '';
+  $('endDate').value = e?.endDate || '';
   $('expenseEditor').showModal();
 }
 $('add').onclick = () => (view === 'expenses' ? openExpense() : openEntry());
-$('quickNote').onclick = () => openEntry(null, 'note');
 document.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => $(b.dataset.close).close()));
 // The close event arrives late; it must not wipe a form that has already been reopened.
 $('editor').addEventListener('close', () => {
@@ -416,7 +582,11 @@ $('entryForm').onsubmit = async event => {
       done: old?.done || false,
       updated: new Date().toISOString()
     };
-    for (const f of ['title', 'body', 'url', 'username', 'secret', 'date']) entry[f] = $(f).value;
+    for (const f of ['title', 'body', 'url', 'username', 'secret', 'date'])
+      entry[f] = $(f).disabled ? '' : $(f).value;
+    if (old?.secret && !entry.secret && entry.kind !== 'credential') {
+      if (!confirm(tr('تغيير القسم هيمسح كلمة المرور المحفوظة. متابعة؟'))) return;
+    }
     if (credentialTokens[id]) delete entry.lockedProduction;
     if (entry.kind === 'meeting') {
       try {
@@ -448,6 +618,7 @@ $('expenseForm').onsubmit = async event => {
     repeat: $('repeat').value,
     category: $('category').value,
     note: $('expenseNote').value,
+    endDate: $('endDate').value,
     paid: old?.paid || {}
   };
   if (
@@ -474,8 +645,29 @@ $('list').onclick = async event => {
   const { action, id, date } = b.dataset;
   if (action === 'edit') return openEntry(id);
   if (action === 'editExpense') return openExpense(id);
+  if (action === 'more') {
+    listLimit += 60;
+    return render();
+  }
+  if (action === 'delete' && db.entries.find(e => e.id === id)?.lockedProduction)
+    return deleteProduction(id);
   b.disabled = true;
   try {
+    if (action === 'favorite')
+      await commit(() => {
+        const e = db.entries.find(e => e.id === id);
+        e.favorite = !e.favorite;
+      });
+    if (action === 'stopExpense' && confirm(tr('إيقاف التكرار من النهارده؟ سجل الدفع هيفضل زي ما هو.')))
+      await commit(() => {
+        db.expenses.find(e => e.id === id).endDate = localDate();
+      });
+    if (action === 'payAllOverdue' && confirm(tr('تسجيل كل الأقساط المتأخرة كمدفوعة؟'))) {
+      const rows = overdueOccurrences();
+      await commit(() => {
+        for (const o of rows) db.expenses.find(e => e.id === o.id).paid[o.date] = new Date().toISOString();
+      });
+    }
     if (action === 'delete' && confirm(tr('حذف هذا العنصر نهائيًا؟')))
       await commit(() => (db.entries = db.entries.filter(e => e.id !== id)));
     if (action === 'deleteExpense' && confirm(tr('حذف المصروف وكل أقساطه وسجل دفعه؟')))
@@ -515,7 +707,11 @@ async function restore(event) {
   if (!file) return;
   try {
     const text = await file.text();
-    JSON.parse(text);
+    try {
+      JSON.parse(text);
+    } catch {
+      throw Error('corrupt');
+    }
     const { status } = await desktopVault.status();
     const hasNotebook = status === 'locked' || status === 'unlocked';
     const answer = await askBackupPassword('استعادة نسخة احتياطية', 'كلمة مرور النسخة', hasNotebook);

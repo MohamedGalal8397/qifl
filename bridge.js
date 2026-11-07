@@ -47,6 +47,7 @@
     exportBackup: (password, code, name) => call('export_backup', { password, code, name }),
     restore: (text, password, current) => call('restore', { text, password, current }),
     copySecret: value => call('copy_secret', { value }),
+    copyText: value => call('copy_text', { value }),
     generatePassword: length => call('generate_password', { length }),
     openFolder: () => call('open_folder'),
     openUrl: url => call('open_url', { url }),
@@ -55,6 +56,8 @@
     scratchChange: request => call('scratch_change', { request }),
     onChange: callback => listen('vault:changed', callback),
     onLocked: callback => listen('vault:locked', callback),
+    onAutoLock: callback => listen('vault:auto-lock', callback),
+    onQuickCapture: callback => listen('app:quick-capture', callback),
     onScratchKept: callback => listen('scratch:kept', callback)
   };
 

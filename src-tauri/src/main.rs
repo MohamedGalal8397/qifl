@@ -12,8 +12,11 @@ use std::time::{Duration, Instant};
 use daftar_core::crypto::{self, Kdf};
 use daftar_core::vault::{system_clock, Vault};
 use serde_json::{json, Value};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 
 type Reply = Result<Value, String>;
@@ -21,6 +24,9 @@ type Reply = Result<Value, String>;
 const CLIPBOARD_SECONDS: u64 = 30;
 const LOCK_TICK_SECONDS: u64 = 2;
 const SCREEN_LOCK_TICKS: u32 = 3;
+/// Ticks to wait for the UI to save an open form before locking anyway.
+const AUTO_LOCK_PATIENCE_TICKS: u32 = 3;
+const QUICK_CAPTURE_KEYS: &str = "ctrl+alt+d";
 
 /// What to do once the Scratchpad has saved its draft and closed.
 #[derive(Clone, Copy)]
@@ -172,6 +178,13 @@ fn copy_secret(app: AppHandle, state: State<App>, value: String) -> Reply {
         }
     });
     Ok(json!({"seconds": seconds}))
+}
+
+#[tauri::command(async)]
+fn copy_text(value: String) -> Reply {
+    let mut clipboard = arboard::Clipboard::new().map_err(|_| "storage".to_string())?;
+    clipboard.set_text(value).map_err(|_| "storage".to_string())?;
+    Ok(Value::Null)
 }
 
 #[tauri::command(async)]
@@ -413,36 +426,104 @@ fn watch_for_auto_lock(app: AppHandle) {
     std::thread::spawn(move || {
         let state = app.state::<App>();
         let mut locked_ticks = 0;
+        let mut waiting_ticks = 0;
         loop {
             std::thread::sleep(Duration::from_secs(LOCK_TICK_SECONDS));
             let limit = state.vault().auto_lock_minutes();
             let Some(minutes) = limit else {
                 state.last_activity_ms.store(state.elapsed_ms(), Ordering::SeqCst);
                 locked_ticks = 0;
+                waiting_ticks = 0;
                 continue;
             };
             let limit_ms = debug_override("DAFTAR_AUTOLOCK_SECONDS").map_or(minutes as i64 * 60_000, |s| s as i64 * 1000);
             locked_ticks = if screen_locked() { locked_ticks + 1 } else { 0 };
             let idle_ms = state.elapsed_ms() - state.last_activity_ms.load(Ordering::SeqCst);
             if idle_ms >= limit_ms || locked_ticks >= SCREEN_LOCK_TICKS {
-                locked_ticks = 0;
-                begin_lock(&app, &state);
+                // The UI saves any open form and locks itself; if it cannot, lock regardless.
+                if waiting_ticks == 0 {
+                    let _ = app.emit_to("main", "vault:auto-lock", ());
+                }
+                waiting_ticks += 1;
+                if waiting_ticks > AUTO_LOCK_PATIENCE_TICKS {
+                    waiting_ticks = 0;
+                    locked_ticks = 0;
+                    begin_lock(&app, &state);
+                }
+            } else {
+                waiting_ticks = 0;
             }
         }
     });
 }
 
+/// Closing the main window keeps Daftar running in the tray. Use the tray menu to exit.
 fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     let WindowEvent::CloseRequested { api, .. } = event else { return };
+    if window.label() == "main" {
+        api.prevent_close();
+        let _ = window.hide();
+        return;
+    }
     let app = window.app_handle();
     let state = app.state::<App>();
-    let Some(scratch) = scratch_alive(app, &state) else { return };
-    // The Scratchpad saves first; `scratch_close` then finishes the job.
-    api.prevent_close();
-    if window.label() == "main" {
-        *state.after_scratch.lock().unwrap_or_else(|p| p.into_inner()) = Some(After::Exit);
+    if let Some(scratch) = scratch_alive(app, &state) {
+        // The Scratchpad saves first; `scratch_close` then finishes the job.
+        api.prevent_close();
+        let _ = scratch.emit("scratch:closing", ());
     }
-    let _ = scratch.emit("scratch:closing", ());
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+}
+
+/// Brings Daftar forward and starts a new note, or shows the lock screen if it is locked.
+fn quick_capture(app: &AppHandle) {
+    show_main(app);
+    let _ = app.emit_to("main", "app:quick-capture", ());
+}
+
+fn quit(app: &AppHandle) {
+    let state = app.state::<App>();
+    if let Some(scratch) = scratch_alive(app, &state) {
+        *state.after_scratch.lock().unwrap_or_else(|p| p.into_inner()) = Some(After::Exit);
+        let _ = scratch.emit("scratch:closing", ());
+        return;
+    }
+    clear_clipboard(&state);
+    drop(state.vault());
+    app.exit(0);
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "فتح دفتر", true, None::<&str>)?;
+    let capture = MenuItem::with_id(app, "capture", "تدوين سريع (Ctrl+Alt+D)", true, None::<&str>)?;
+    let lock = MenuItem::with_id(app, "lock", "قفل الدفتر", true, None::<&str>)?;
+    let exit = MenuItem::with_id(app, "exit", "خروج", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &capture, &lock, &exit])?;
+    let mut tray = TrayIconBuilder::with_id("main").tooltip("Daftar").menu(&menu).show_menu_on_left_click(false);
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.on_menu_event(|app, event| match event.id.as_ref() {
+        "open" => show_main(app),
+        "capture" => quick_capture(app),
+        "lock" => begin_lock(app, &app.state::<App>()),
+        "exit" => quit(app),
+        _ => {}
+    })
+    .on_tray_icon_event(|tray, event| {
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+            show_main(tray.app_handle());
+        }
+    })
+    .build(app)?;
+    Ok(())
 }
 
 fn window_config(app: &AppHandle, label: &str) -> Option<tauri::utils::config::WindowConfig> {
@@ -470,9 +551,14 @@ fn data_location(app: &AppHandle) -> Result<(PathBuf, Option<PathBuf>), String> 
 }
 
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Two copies writing one vault could overwrite each other. Tests run beside an installed copy.
+    #[cfg(not(debug_assertions))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show_main(app)));
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             let (folder, legacy) = data_location(app.handle())?;
             std::fs::create_dir_all(&folder)?;
@@ -489,6 +575,13 @@ fn main() {
             let config = window_config(app.handle(), "main").ok_or("main window is not configured")?;
             open_window(app.handle(), &config)?;
             watch_for_auto_lock(app.handle().clone());
+            build_tray(app.handle())?;
+            // Another program may already own this shortcut; the app still works without it.
+            let _ = app.global_shortcut().on_shortcut(QUICK_CAPTURE_KEYS, |app, _, event| {
+                if event.state == ShortcutState::Pressed {
+                    quick_capture(app);
+                }
+            });
             Ok(())
         })
         .on_window_event(on_window_event)
@@ -500,6 +593,7 @@ fn main() {
             lock_all,
             touch,
             copy_secret,
+            copy_text,
             generate_password,
             read,
             save,

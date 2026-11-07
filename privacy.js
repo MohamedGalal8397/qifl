@@ -13,7 +13,7 @@
   layer.setAttribute('popover', 'manual');
   layer.hidden = true;
   layer.innerHTML =
-    '<div id="privacyToolbar" role="region" aria-label="Page privacy controls"><button id="privacyToggle" type="button" aria-expanded="false" aria-controls="privacyPanel"><span class="privacy-dot"></span><span id="privacyState">Page privacy</span></button><div id="privacyPanel" hidden><div class="privacy-row"><label>Mode<select id="privacyMode"><option value="OFF">Off</option><option value="SELECTIVE_BLUR">Selective blur</option><option value="REVERSE_REVEAL">Reverse reveal</option></select></label><label>New pages<select id="privacyDefault"><option value="OFF">Off</option><option value="SELECTIVE_BLUR">Selective blur</option><option value="REVERSE_REVEAL">Reverse reveal</option></select></label></div><div class="privacy-row"><button id="privacySelect">Select region</button><button id="privacyPause">Temporarily reveal</button><button id="privacyReset">Reset</button><button id="privacyExit" class="privacy-exit">Exit</button></div><small>Hides parts of this screen only. It does not encrypt anything.</small><span id="privacyNotice" role="status"></span></div></div><div id="privacyMasks"></div><div id="privacySelection" hidden></div>';
+    '<div id="privacyToolbar" role="region" aria-label="Page privacy controls"><button id="privacyToggle" type="button" aria-expanded="false" aria-controls="privacyPanel"><span class="privacy-dot"></span><span id="privacyState">Page privacy</span></button><div id="privacyPanel" hidden><div class="privacy-row"><label>Mode<select id="privacyMode"><option value="OFF">Off</option><option value="SELECTIVE_BLUR">Selective blur</option><option value="REVERSE_REVEAL">Reverse reveal</option></select></label><label>New pages<select id="privacyDefault"><option value="OFF">Off</option><option value="SELECTIVE_BLUR">Selective blur</option><option value="REVERSE_REVEAL">Reverse reveal</option></select></label></div><div class="privacy-row"><button id="privacySelect">Select region</button><button id="privacyPause">Temporarily reveal</button><button id="privacyReset">Reset</button><button id="privacyExit" class="privacy-exit">Exit</button></div><small>Hides parts of this screen only. It does not encrypt anything. In Reverse reveal, press Select region and drag over what you want to see.</small><span id="privacyNotice" role="status"></span></div></div><div id="privacyMasks"></div><div id="privacySelection" hidden></div>';
   document.body.append(layer);
   const $ = id => document.getElementById(id),
     toolbar = $('privacyToolbar'),
@@ -109,6 +109,7 @@
   function setMode(value) {
     if (!['OFF', 'SELECTIVE_BLUR', 'REVERSE_REVEAL'].includes(value)) return;
     mode = value;
+    setExpanded(value === 'REVERSE_REVEAL' || !$('privacyPanel').hidden);
     regions = [];
     paused = false;
     selecting = false;

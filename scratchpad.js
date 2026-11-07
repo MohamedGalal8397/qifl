@@ -167,6 +167,7 @@ window.mountScratchpad = async function (root, transport, selectedId = '') {
       return;
     if (await change({ action: 'clear', ids })) {
       selected.clear();
+      if (!state.scratchpads.length) await change({ action: 'create', folderId: '' });
       active = state.scratchpads[0]?.id || '';
       await open(active);
     }
@@ -198,6 +199,8 @@ window.mountScratchpad = async function (root, transport, selectedId = '') {
     dirty = false;
     transport.dirty?.(false);
     await refresh();
+  // Opening the Scratchpad should mean you can type straight away.
+  if (!state.scratchpads.length) state = await transport.change({ action: 'create', folderId: '' });
     status('Saved');
   };
   $('filter').onchange = () => {
@@ -266,6 +269,8 @@ window.mountScratchpad = async function (root, transport, selectedId = '') {
     if (document.hidden) flush();
   });
   await refresh();
+  // Opening the Scratchpad should mean you can type straight away.
+  if (!state.scratchpads.length) state = await transport.change({ action: 'create', folderId: '' });
   if (selectedId && state.scratchpads.some(e => e.id === selectedId)) await open(selectedId);
   else if (active) await open(active);
   status('Saved');

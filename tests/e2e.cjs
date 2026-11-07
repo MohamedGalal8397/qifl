@@ -269,6 +269,102 @@ const hasNote = (page, title) => page.run(`db.entries.some(e=>e.title===${JSON.s
     await poll(() => clipboardText() !== generated, 'clipboard cleared', 40);
     check('clipboard clears itself');
 
+    // Screen review fixes.
+    await page.run(`window.confirm=()=>true;(async()=>{const now=new Date().toISOString(),day=o=>{const x=new Date();x.setDate(x.getDate()+o);return localDate(x)};const E=o=>({body:'',environment:'Personal',url:'',username:'',secret:'',date:'',favorite:false,done:false,updated:now,...o});await commit(()=>{
+      db.entries.push(E({id:'m-soon',kind:'meeting',title:'Soon',url:'https://example.com/a',environment:'',meetingFrequency:'ONCE',meetingTime:'23:59',meetingDate:day(1),date:day(1)+'T23:59',meetingStatus:'PROCESSING'}),E({id:'m-old',kind:'meeting',title:'Old',environment:'',meetingFrequency:'ONCE',meetingTime:'09:00',meetingDate:day(-9),date:day(-9)+'T09:00',meetingStatus:'PROCESSING'}));
+      db.entries.push(E({id:'t-late',kind:'note',noteType:'task',title:'Late task',date:day(-3)+'T10:00'}),E({id:'t-later',kind:'note',noteType:'task',title:'Later task',date:day(4)+'T10:00'}),E({id:'q1',kind:'note',noteType:'query',title:'Query one',body:'select 1 from dual'}));
+      db.expenses.push({id:'rent',title:'Rent',amount:100,currency:'EGP',due:day(-65),repeat:'monthly',category:'Home',note:'',paid:{}});
+      db.deployments.push({id:'dep1',moduleName:'api',environment:'Staging',branchName:'main',deploymentDate:day(0),deploymentTime:'',status:'FAILED',version:'',commitHash:'',deployer:'',notes:'',createdAt:now,updatedAt:now});
+    })})()`);
+    await page.run(`view='expenses';render()`);
+    check('overdue reaches past months', (await page.run(`overdueOccurrences().filter(o=>o.id==='rent').length`)) >= 2);
+    check('older overdue installments are listed', await page.run(`$('list').innerText.includes('Rent') && !!document.querySelector('.overdue-bar')`));
+    await page.run(`(async()=>{openExpense('rent');$('endDate').value=localDate();$('expenseForm').requestSubmit($('expenseForm').querySelector('.primary'))})()`);
+    await poll(() => page.run(`!!db.expenses.find(e=>e.id==='rent').endDate && !$('expenseEditor').open`), 'end date');
+    const next = `(()=>{const d=new Date();d.setMonth(d.getMonth()+2);return localDate(d).slice(0,7)})()`;
+    check('ended expense stops repeating', (await page.run(`occurrences(db.expenses.filter(e=>e.id==='rent'),'month',${next}).length`)) === 0);
+    await page.run(`document.querySelector('[data-action=payAllOverdue]').click()`);
+    await poll(() => page.run(`overdueOccurrences().length===0`), 'pay all overdue');
+    check('paying all clears overdue');
+
+    await page.run(`view='meeting';render()`);
+    check('next meeting sorts first', (await page.run(`document.querySelector('#list h3').textContent`)) === 'Soon');
+    const lines = await page.run(`$('list').innerText`);
+    check('missed meeting says so', lines.includes('فات موعده') && !lines.includes('PROCESSING'));
+    check('no empty environment badge', await page.run(`![...document.querySelectorAll('#list .badge')].some(b=>!b.textContent.trim())`));
+    check('join button is labelled', lines.includes('انضم'));
+
+    await page.run(`view='task';render()`);
+    check('tasks have their own section', (await page.run(`document.querySelector('#list h3').textContent`)) === 'Late task');
+    check('late task is marked', (await page.run(`document.querySelector('#list .card').innerText`)).includes('متأخرة'));
+
+    await page.run(`view='note';$('noteFolderFilter').value='';render();$('noteFolderNew').click()`);
+    await fillDialog(page, { title: 'Work' });
+    await poll(() => page.run(`db.noteFolders.some(f=>f.title==='Work')`), 'note folder');
+    await page.run(`(async()=>{await commit(()=>{db.entries.find(e=>e.id==='q1').folderId=db.noteFolders.find(f=>f.title==='Work').id});view='note';render();$('noteFolderFilter').value=db.noteFolders.find(f=>f.title==='Work').id;render()})()`);
+    check('folder filter works', (await page.run(`document.querySelectorAll('#list .card').length`)) === 1);
+    check('query is shown as code', await page.run(`getComputedStyle(document.querySelector('#list .preview')).fontFamily.includes('Consolas')`));
+    await page.run(`document.querySelector('[data-copy-text]').click()`);
+    await poll(() => clipboardText() === 'select 1 from dual', 'query copied', 20);
+    check('query copies');
+    await page.run(`$('noteFolderDelete').click()`);
+    await poll(() => page.run(`!db.noteFolders.some(f=>f.title==='Work')`), 'folder delete');
+    check('deleting a folder keeps its notes', await page.run(`db.entries.some(e=>e.id==='q1')`));
+
+    // A field hidden by changing the section can no longer block saving or keep a password.
+    await page.run(`(async()=>{view='all';render();await openEntry(null,'link');$('title').value='Was a link';$('url').value='not a url';$('kind').value='note';$('kind').dispatchEvent(new Event('change'));$('entryForm').requestSubmit($('entryForm').querySelector('.primary'))})()`);
+    await poll(() => page.run(`db.entries.some(e=>e.title==='Was a link') && !$('editor').open`), 'save with hidden url');
+    check('hidden url is not saved', (await page.run(`db.entries.find(e=>e.title==='Was a link').url`)) === '');
+    await page.run(`(async()=>{await openEntry(db.entries.find(e=>e.title==='Daily mail').id);$('kind').value='note';$('kind').dispatchEvent(new Event('change'));$('entryForm').requestSubmit($('entryForm').querySelector('.primary'))})()`);
+    await poll(() => page.run(`db.entries.find(e=>e.title==='Daily mail').kind==='note' && !$('editor').open`), 'credential changed to note');
+    check('password does not survive leaving accounts', (await page.run(`db.entries.find(e=>e.title==='Daily mail').secret`)) === '');
+
+    // Production delete asks for the password.
+    await page.run(`view='credential';render();document.querySelector('[data-id="'+db.entries.find(e=>e.title==='Prod DB').id+'"].danger').click()`);
+    await poll(() => page.run(`!!document.querySelector('dialog[open] form input[name=password]')`), 'delete re-auth');
+    check('production is not deleted yet', await page.run(`db.entries.some(e=>e.title==='Prod DB')`));
+    await fillDialog(page, { password: PASSWORD });
+    await poll(() => page.run(`!db.entries.some(e=>e.title==='Prod DB')`), 'production delete');
+    check('production delete needs the password');
+
+    // Deployments and audit read as plain language.
+    await page.run(`view='deployments';render()`);
+    const deployText = await page.run(`$('featurePanel').innerText`);
+    check('deployment status is translated', deployText.includes('فشل') && !deployText.includes('FAILED'));
+    check('no dangling separators', !deployText.includes('·  ·') && !/main ·\s*$/m.test(deployText));
+    await page.run(`document.querySelector('[data-feature=deployment-clone]').click()`);
+    await pause(150);
+    check('repeat copies the last deployment', (await page.run(`document.querySelector('dialog[open] form').elements.moduleName.value`)) === 'api');
+    await page.run(`document.querySelector('dialog[open] [data-cancel]').click()`);
+    await page.run(`deploymentFilters.search='api';document.querySelector('[data-view=audit]').click()`);
+    await pause(200);
+    const auditText = await page.run(`$('featurePanel').innerText`);
+    check('searches do not leak between sections', (await page.run(`$('featureSearch').value`)) === '');
+    check('audit has no raw JSON', !auditText.includes('{"') && !auditText.includes('sensitiveFields'));
+    check('audit names the item', auditText.includes('Query one'));
+
+    // Overview is the working day.
+    await page.run(`document.querySelector('[data-view=all]').click()`);
+    await pause(150);
+    const todayText = await page.run(`$('todayPanel').innerText`);
+    check('today shows the next meeting', todayText.includes('Soon') && todayText.includes('انضم'));
+    check('today shows open tasks', todayText.includes('Later task') || todayText.includes('Late task'));
+    await page.run(`pagePrivacy.setMode('REVERSE_REVEAL')`);
+    await pause(150);
+    check('reverse reveal explains itself', await page.run(`!$('privacyPanel').hidden`));
+    await page.run(`pagePrivacy.disable()`);
+
+    // Ctrl+K reaches anything.
+    await page.run(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}))`);
+    await poll(() => page.run(`$('palette').open`), 'palette');
+    await page.run(`(()=>{const i=$('paletteInput');i.value='postgres';i.dispatchEvent(new Event('input'))})()`);
+    await page.run(`0`);
+    check('palette finds across sections', (await page.run(`$('paletteList').innerText`)).length > 0);
+    await page.run(`(()=>{const i=$('paletteInput');i.value='عمليات النشر';i.dispatchEvent(new Event('input'))})()`);
+    await page.run(`$('palette').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+    await poll(() => page.run(`view==='deployments' && !$('palette').open`), 'palette navigation');
+    check('palette opens a section');
+
     // The windows stay inside the app.
     await page.run(`(()=>{location.href='https://example.com/'})()`);
     await pause(500);
@@ -279,6 +375,9 @@ const hasNote = (page, title) => page.run(`db.entries.some(e=>e.title===${JSON.s
     );
     await page.run(`view='scratchpad';render();openScratchWindow()`);
     const limited = await connect('scratchpad.html');
+    await poll(() => limited.run(`!!document.querySelector('[data-scratch=body]')`), 'scratchpad');
+    check('scratchpad follows the app language', (await limited.run(`document.documentElement.dir`)) === 'rtl');
+    check('scratchpad toolbar is translated', (await limited.run(`document.querySelector('.notepad-toolbar').innerText`)).includes('جديد'));
     check(
       'scratchpad window cannot read the notebook',
       (await limited.run(`window.__TAURI__.core.invoke('read').then(()=>'',e=>String(e))`)) === 'forbidden'
@@ -315,6 +414,27 @@ const hasNote = (page, title) => page.run(`db.entries.some(e=>e.title===${JSON.s
     await submitGate(page, PASSWORD, PASSWORD);
     await unlocked(page);
     await ackRecovery(page);
+
+    // Closing keeps Daftar in the tray, and the global shortcut brings it back ready to type.
+    execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${app.pid}).CloseMainWindow()`], { stdio: 'ignore' });
+    await pause(500);
+    check('closing the window keeps the app running', (await page.run(`!!db`)) === true);
+    execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms;[System.Windows.Forms.SendKeys]::SendWait('^%d')`], { stdio: 'ignore' });
+    const capture = await connect('scratchpad.html');
+    await poll(() => capture.run(`!!document.querySelector('[data-scratch=body]') && !document.querySelector('[data-scratch=body]').disabled`), 'quick capture');
+    check('global shortcut opens a new note');
+    capture.close();
+    await page.run(`window.__TAURI__.core.invoke('touch')`);
+    await page.run(`(async()=>{await openEntry(null,'note');$('title').value='Typed before lock'})()`);
+    await poll(() => page.run(`!db && !$('gate').hidden`), 'auto-lock with open form', 350);
+    await poll(() => page.run(`!$('unlockButton').disabled`), 'gate ready');
+    await submitGate(page, PASSWORD);
+    await unlocked(page);
+    await poll(() => page.run(`$('editor').open && $('title').value==='Typed before lock'`), 'restored draft');
+    check('auto-lock keeps an open form');
+    await page.run(`$('editor').close()`);
+    await pause(300);
+    check('restored draft leaves the notebook', await page.run(`!db.formDraft`));
     for (let i = 0; i < 15; i++) {
       await page.run(`window.__TAURI__.core.invoke('touch')`);
       await pause(1000);

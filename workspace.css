@@ -274,8 +274,7 @@ dialog select {
 }
 .privacy-mask {
   position: absolute;
-  background: #24352ffa;
-  backdrop-filter: blur(20px);
+  background: #24352f;
   pointer-events: none;
 }
 .privacy-region {
