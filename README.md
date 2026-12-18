@@ -6,11 +6,8 @@
 
 ## التثبيت
 
-نزّل المشروع (من GitHub: **Code ← Download ZIP**، وفكّه) ودوس دبل كليك على **`install.bat`**. هو بيعمل كده بالترتيب:
-
-1. لو فيه installer (`*-setup.exe`) جنبه، بيشغّله.
-2. غير كده بينزّل آخر installer من [Releases](https://github.com/MohamedGalal8397/qifl/releases).
-3. لو مفيش release، بيبني قفل من الكود. محتاج Node.js و Rust و Visual Studio C++ Build Tools، ولو ناقص حاجة بيعرض إنه يسطّبها بـ `winget` (وبعدها شغّله تاني).
+- **الأسهل:** نزّل `Qifl_x.y.z_x64-setup.exe` من [Releases](https://github.com/MohamedGalal8397/qifl/releases) وشغّله.
+- **من الكود:** نزّل المشروع (**Code ← Download ZIP**، وفكّه) ودوس دبل كليك على **`install.bat`**: بيبني قفل من الكود اللي في الفولدر ويشغّل الـ installer الجديد. محتاج Node.js و Rust و Visual Studio C++ Build Tools؛ لو ناقص حاجة بيخيّرك تسطّبها بـ `winget` أو ينزّل الـ installer الجاهز من GitHub بدل الـ build. لو `install.bat` لوحده من غير الكود، بينزّل الـ installer الجاهز.
 
 الـ installer مش محتاج صلاحيات Admin، وبيتسطّب فوق النسخة القديمة من غير ما يلمس الخزنة.
 
