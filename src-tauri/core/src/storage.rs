@@ -91,7 +91,8 @@ impl Store {
 
     /// Copies the current vault to a dated backup at most once a day, then prunes old ones.
     pub fn daily_backup(&self, now: OffsetDateTime) -> Result<()> {
-        if !self.exists() {
+        // A damaged file (opened from a fallback copy) must never become the day's backup.
+        if readable(&self.file).is_none() {
             return Ok(());
         }
         let folder = self.directory.join(BACKUP_DIR);

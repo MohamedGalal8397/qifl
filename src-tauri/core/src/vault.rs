@@ -14,6 +14,7 @@ use time::OffsetDateTime;
 
 use crate::crypto::{self, Kdf, Key, Sealed};
 use crate::error::{Error, Result};
+use crate::masar::{self, ExportReport, Removed};
 use crate::model;
 use crate::storage::Store;
 
@@ -100,6 +101,8 @@ pub struct Vault {
     snapshots: BTreeMap<u64, Value>,
     revision: u64,
     recovered_from: Option<String>,
+    /// Wrong passwords typed at the lock screen since the last open, for the security audit.
+    failed_unlocks: u32,
 }
 
 impl Vault {
@@ -118,6 +121,7 @@ impl Vault {
             snapshots: BTreeMap::new(),
             revision: 0,
             recovered_from: None,
+            failed_unlocks: 0,
         }
     }
 
@@ -181,15 +185,22 @@ impl Vault {
         let (mode, dek, envelope) = match (real, duress_key) {
             (Ok(key), _) => (Mode::Real, key, envelope),
             (_, Some((key, e))) => (Mode::Duress, key, e),
-            _ => return self.fail(),
+            _ => {
+                self.failed_unlocks = self.failed_unlocks.saturating_add(1);
+                return self.fail();
+            }
         };
         let mut data: Value = serde_json::from_slice(&crypto::open(&dek, &envelope.payload, PAYLOAD_AAD)?)?;
         model::validate(&mut data)?;
+        let failed_before = std::mem::take(&mut self.failed_unlocks);
         self.failures = 0;
         self.next_attempt = 0;
         self.recovered_from = loaded.recovered_from.filter(|_| mode == Mode::Real);
         self.session = Some(Session { mode, dek, envelope, data });
         self.remember();
+        // Failed tries can't be written while locked (there is no key), so the next open says how many.
+        let metadata = if failed_before > 0 { json!({"failedBefore": failed_before}) } else { Value::Null };
+        self.record_with("UNLOCK", "local", metadata)?;
         self.public()
     }
 
@@ -274,24 +285,9 @@ impl Vault {
         if let Some(root) = merged.as_object_mut() {
             root.remove("_revision");
         }
-        model::track(&current, &mut merged, &mut new_id, &self.now_text())?;
+        model::track(&current, &mut merged)?;
         self.persist(merged)?;
         self.public()
-    }
-
-    pub fn scratch_read(&self) -> Result<Value> {
-        let session = self.session.as_ref().ok_or(Error::Locked)?;
-        Ok(model::scratch_state(&session.data))
-    }
-
-    pub fn scratch_change(&mut self, request: &Value) -> Result<Value> {
-        let current = self.session.as_ref().ok_or(Error::Locked)?.data.clone();
-        let mut next = current.clone();
-        let now = self.now_text();
-        model::scratch_change(&mut next, request, &mut new_id, &now)?;
-        model::track(&current, &mut next, &mut new_id, &now)?;
-        self.persist(next)?;
-        self.scratch_read()
     }
 
     fn persist(&mut self, mut data: Value) -> Result<()> {
@@ -329,13 +325,16 @@ impl Vault {
         Ok(json!({"token": token, "expiresAt": expires}))
     }
 
-    pub fn reveal(&self, id: &str, token: &str) -> Result<Value> {
+    pub fn reveal(&mut self, id: &str, token: &str) -> Result<Value> {
         let session = self.session.as_ref().ok_or(Error::Locked)?;
         if !self.grant_valid(id, Some(token), (self.clock)()) {
             return Err(Error::ReauthRequired);
         }
-        let entry = find_entry(&session.data, id).filter(|e| model::is_production_secret(e)).ok_or(Error::Forbidden)?;
-        Ok(json!({"entry": entry, "expiresAt": self.grants[id].expires}))
+        let entry =
+            find_entry(&session.data, id).filter(|e| model::is_production_secret(e)).cloned().ok_or(Error::Forbidden)?;
+        let expires = self.grants[id].expires;
+        self.record("REVEAL", id)?;
+        Ok(json!({"entry": entry, "expiresAt": expires}))
     }
 
     fn grant_valid(&self, id: &str, token: Option<&str>, now_ms: i64) -> bool {
@@ -407,9 +406,7 @@ impl Vault {
         let fresh = crypto::new_recovery_code();
         envelope.password = wrap(self.kdf, &dek, new_password, "password")?;
         envelope.recovery = Some(wrap(self.kdf, &dek, &crypto::normalize_recovery_code(&fresh), "recovery")?);
-        let audit = json!({"id": new_id(), "entityType": "security", "entityId": "local", "action": "PASSWORD_RESET",
-                           "timestamp": self.now_text(), "userId": "local"});
-        data["audit"].as_array_mut().ok_or(Error::Corrupt)?.push(audit);
+        model::push_audit(&mut data, model::security_row(new_id(), "PASSWORD_RESET", "local", &self.now_text(), Value::Null))?;
         envelope.payload = seal_data(&dek, &data)?;
         self.main.write(&serde_json::to_string(&envelope)?)?;
         self.clear();
@@ -480,7 +477,41 @@ impl Vault {
         let mut envelope = session.envelope.clone();
         envelope.recovery = None;
         envelope.payload = seal_data(&session.dek, &session.data)?;
-        Ok(serde_json::to_string(&envelope)?)
+        let text = serde_json::to_string(&envelope)?;
+        self.note_done("lastBackupAt", "BACKUP_EXPORTED")?;
+        Ok(text)
+    }
+
+    // ---- Masar (D3) ------------------------------------------------------------------------------
+
+    /// The plain export Masar's one-time import reads (SM.1): the work parts only, never an account,
+    /// money, the audit or anything that looks like a secret. Needs the password, like a backup.
+    pub fn export_masar(&mut self, password: &str) -> Result<(String, ExportReport)> {
+        self.require_real()?;
+        self.verify_active(password)?;
+        let session = self.session.as_ref().ok_or(Error::Locked)?;
+        let (file, report) = masar::export(&session.data, &self.now_text());
+        let text = serde_json::to_string_pretty(&file)?;
+        self.note_done("masarExportAt", "MASAR_EXPORTED")?;
+        Ok((text, report))
+    }
+
+    /// Removes the parts that moved to Masar (SM.3), only after an export, and only after a copy of
+    /// the whole vault is kept in `backups`.
+    pub fn remove_moved(&mut self, password: &str) -> Result<Removed> {
+        self.require_real()?;
+        self.verify_active(password)?;
+        let session = self.session.as_ref().ok_or(Error::Locked)?;
+        if session.data.pointer("/vaultInfo/masarExportAt").and_then(Value::as_str).is_none() {
+            return Err(Error::Forbidden);
+        }
+        let mut data = session.data.clone();
+        self.main.safety_copy(self.now_datetime())?;
+        let removed = masar::remove_moved(&mut data);
+        let row = model::security_row(new_id(), "MOVED_TO_MASAR", "local", &self.now_text(), Value::Null);
+        model::push_audit(&mut data, row)?;
+        self.persist(data)?;
+        Ok(removed)
     }
 
     /// Replaces this device's notebook with a backup.
@@ -502,6 +533,7 @@ impl Vault {
         }
         let Ok((dek, mut data)) = open_backup(text, backup_password) else { return self.fail() };
         model::validate(&mut data)?;
+        model::push_audit(&mut data, model::security_row(new_id(), "RESTORED", "local", &self.now_text(), Value::Null))?;
         self.failures = 0;
         self.next_attempt = 0;
         if self.main.exists() {
@@ -524,11 +556,33 @@ impl Vault {
     }
 
     fn audit_security(&mut self, action: &str) -> Result<()> {
+        self.record(action, "local")
+    }
+
+    /// Writes one security event (SM.7): open, reveal, copy, export, restore, password changes.
+    /// It holds the action, the time and at most an item id, never a name or a value.
+    pub fn record(&mut self, action: &str, entity: &str) -> Result<()> {
+        self.record_with(action, entity, Value::Null)
+    }
+
+    fn record_with(&mut self, action: &str, entity: &str, metadata: Value) -> Result<()> {
         let session = self.session.as_ref().ok_or(Error::Locked)?;
         let mut data = session.data.clone();
-        let row = json!({"id": new_id(), "entityType": "security", "entityId": "local", "action": action,
-                         "timestamp": self.now_text(), "userId": "local"});
-        data["audit"].as_array_mut().ok_or(Error::Corrupt)?.push(row);
+        model::push_audit(&mut data, model::security_row(new_id(), action, entity, &self.now_text(), metadata))?;
+        self.persist(data)
+    }
+
+    /// Notes when something was last done (a backup, a Masar export), with its audit row. Kept
+    /// apart from settings so the UI can't change it.
+    fn note_done(&mut self, field: &str, action: &str) -> Result<()> {
+        let now = self.now_text();
+        let session = self.session.as_ref().ok_or(Error::Locked)?;
+        let mut data = session.data.clone();
+        if !data.get("vaultInfo").is_some_and(Value::is_object) {
+            data["vaultInfo"] = json!({});
+        }
+        data["vaultInfo"][field] = json!(now);
+        model::push_audit(&mut data, model::security_row(new_id(), action, "local", &now, Value::Null))?;
         self.persist(data)
     }
 
@@ -798,7 +852,6 @@ mod tests {
         vault.lock();
         assert!(matches!(vault.public(), Err(Error::Locked)));
         assert!(matches!(vault.save(json!({}), &HashMap::new()), Err(Error::Locked)));
-        assert!(matches!(vault.scratch_read(), Err(Error::Locked)));
     }
 
     #[test]
@@ -1000,16 +1053,84 @@ mod tests {
         assert!(matches!(vault.save(unknown, &HashMap::new()), Err(Error::Stale)));
     }
 
+    fn actions(view: &Value) -> Vec<String> {
+        view["audit"].as_array().unwrap().iter().map(|r| r["action"].as_str().unwrap().to_string()).collect()
+    }
+
     #[test]
-    fn scratchpad_saves_through_the_vault() {
+    fn opening_is_audited_with_the_failed_tries_before_it() {
         let fx = Fixture::new();
         let mut vault = fx.vault();
         vault.create(PASSWORD).unwrap();
-        let state = vault.scratch_change(&json!({"action": "create"})).unwrap();
-        let id = state["scratchpads"][0]["id"].as_str().unwrap().to_string();
-        vault.scratch_change(&json!({"action": "save", "id": id, "body": "draft", "revision": 0})).unwrap();
         vault.lock();
-        assert_eq!(vault.unlock(PASSWORD).unwrap()["scratchpads"][0]["body"], "draft");
+        assert!(vault.unlock("wrong-password").is_err());
+        fx.advance(31_000);
+        let view = vault.unlock(PASSWORD).unwrap();
+        assert_eq!(actions(&view), ["UNLOCK"]);
+        assert_eq!(view["audit"][0]["metadata"]["failedBefore"], 1);
+        add(&mut vault, note("n", "edited"));
+        assert_eq!(actions(&vault.public().unwrap()), ["UNLOCK"], "editing writes no audit row");
+    }
+
+    #[test]
+    fn reveal_copy_and_backup_are_audited_without_names() {
+        let fx = Fixture::new();
+        let mut vault = fx.vault();
+        vault.create(PASSWORD).unwrap();
+        add(&mut vault, production("p"));
+        let grant = vault.reauthenticate("p", PASSWORD).unwrap();
+        vault.reveal("p", grant["token"].as_str().unwrap()).unwrap();
+        vault.record("COPY_SECRET", "p").unwrap();
+        vault.export(PASSWORD, None).unwrap();
+        let view = vault.public().unwrap();
+        assert_eq!(actions(&view), ["REVEAL", "COPY_SECRET", "BACKUP_EXPORTED"]);
+        assert!(view["vaultInfo"]["lastBackupAt"].is_string());
+        assert!(!view["audit"].to_string().contains("Prod DB"));
+    }
+
+    #[test]
+    fn the_masar_export_needs_the_password_and_holds_no_secret() {
+        let fx = Fixture::new();
+        let mut vault = fx.vault();
+        vault.create(PASSWORD).unwrap();
+        add(&mut vault, json!({"id": "l", "kind": "link", "title": "Jira", "body": "", "url": "https://jira.example.com"}));
+        add(&mut vault, json!({"id": "c", "kind": "credential", "title": "Bank", "body": "", "username": "me", "secret": "pass-value", "environment": "Personal"}));
+        assert!(matches!(vault.export_masar("wrong-password"), Err(Error::WrongPassword)));
+        fx.advance(31_000);
+        let (text, report) = vault.export_masar(PASSWORD).unwrap();
+        assert!(text.contains("Jira") && !text.contains("pass-value") && !text.contains("Bank"));
+        assert_eq!((report.links, report.kept_here), (1, 1));
+        assert!(vault.public().unwrap()["vaultInfo"]["masarExportAt"].is_string());
+    }
+
+    #[test]
+    fn moved_parts_are_removed_only_after_an_export_and_a_copy() {
+        let fx = Fixture::new();
+        let mut vault = fx.vault();
+        vault.create(PASSWORD).unwrap();
+        add(&mut vault, json!({"id": "l", "kind": "link", "title": "Jira", "body": "", "url": "https://jira.example.com"}));
+        add(&mut vault, note("n", "Plain note"));
+        assert!(matches!(vault.remove_moved(PASSWORD), Err(Error::Forbidden)), "export first");
+        vault.export_masar(PASSWORD).unwrap();
+        let removed = vault.remove_moved(PASSWORD).unwrap();
+        assert_eq!(removed.entries, 1);
+        let view = vault.public().unwrap();
+        assert_eq!(titles(&view), ["Plain note"]);
+        assert_eq!(view["entries"][0]["noteType"], "text");
+        let copies = std::fs::read_dir(fx.dir.path().join("data").join("backups")).unwrap();
+        assert!(copies.flatten().any(|f| f.file_name().to_string_lossy().starts_with("before-restore-")));
+    }
+
+    #[test]
+    fn the_ui_cannot_forge_when_the_last_backup_was() {
+        let fx = Fixture::new();
+        let mut vault = fx.vault();
+        vault.create(PASSWORD).unwrap();
+        let mut view = vault.public().unwrap();
+        view["vaultInfo"] = json!({"masarExportAt": "2026-01-01T00:00:00Z"});
+        let saved = vault.save(view, &HashMap::new()).unwrap();
+        assert!(saved.get("vaultInfo").is_none());
+        assert!(matches!(vault.remove_moved(PASSWORD), Err(Error::Forbidden)));
     }
 
     #[test]

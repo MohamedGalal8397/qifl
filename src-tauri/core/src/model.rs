@@ -1,10 +1,10 @@
-//! Data rules for the decrypted notebook: migration, validation, audit, merging and Scratchpad.
+//! Data rules for the decrypted vault: migration, validation, the security audit and merging.
 //!
 //! The notebook stays JSON so older files and unknown fields survive upgrades untouched.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::error::{Error, Result};
 
@@ -15,21 +15,17 @@ const COLLECTIONS: [&str; 7] =
 const PRIVACY_MODES: [&str; 3] = ["OFF", "SELECTIVE_BLUR", "REVERSE_REVEAL"];
 const CURRENCIES: [&str; 5] = ["EGP", "USD", "EUR", "SAR", "AED"];
 const ENTRY_KINDS: [&str; 7] = ["link", "credential", "meeting", "note", "query", "task", "social"];
-const SENSITIVE: [&str; 4] = ["secret", "body", "username", "url"];
-const HIDDEN_IN_AUDIT: [&str; 7] = ["secret", "body", "username", "url", "title", "note", "notes"];
+/// Note types. "query", "task" and "other" are the old work notes, kept readable until they move to
+/// Masar (D3); the rest are secure notes (SM.4).
+const NOTE_TYPES: [&str; 7] = ["query", "task", "other", "recovery", "apikey", "license", "text"];
 
 /// Minutes of inactivity before locking; zero turns it off.
 pub const AUTO_LOCK_CHOICES: [u64; 5] = [0, 1, 5, 15, 30];
 pub const AUTO_LOCK_DEFAULT: u64 = 5;
 /// Audit rows kept. Older rows are dropped so the log can never block saving.
 pub const MAX_AUDIT: usize = 5_000;
-/// Saved versions kept for each query.
-pub const MAX_QUERY_VERSIONS: usize = 50;
 /// Upper bound for user collections, well above any personal use.
 pub const MAX_RECORDS: usize = 100_000;
-/// Repeated Scratchpad saves inside this window share one audit row.
-const AUDIT_MERGE_SECONDS: i64 = 600;
-const MAX_SCRATCH_BYTES: usize = 2_000_000;
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or("")
@@ -41,10 +37,6 @@ fn invalid(message: &str) -> Error {
 
 fn rows<'a>(data: &'a Value, key: &str) -> &'a [Value] {
     data.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
-}
-
-fn rows_mut<'a>(data: &'a mut Value, key: &str) -> Result<&'a mut Vec<Value>> {
-    data.get_mut(key).and_then(Value::as_array_mut).ok_or_else(|| invalid("Invalid collection"))
 }
 
 pub fn empty_notebook() -> Value {
@@ -80,7 +72,7 @@ fn migrate_entry(entry: &mut Value) {
     let kind = item.get("kind").and_then(Value::as_str).unwrap_or("").to_string();
     if kind == "note" {
         let note_type = item.get("noteType").and_then(Value::as_str).unwrap_or("");
-        if !["query", "task", "other"].contains(&note_type) {
+        if !NOTE_TYPES.contains(&note_type) {
             item.insert("noteType".into(), json!("other"));
         }
     }
@@ -222,93 +214,35 @@ fn by_id(list: &[Value]) -> BTreeMap<String, Value> {
     list.iter().map(|row| (text(row, "id").to_string(), row.clone())).collect()
 }
 
-fn is_query(entry: Option<&Value>) -> bool {
-    entry.is_some_and(|e| text(e, "kind") == "note" && text(e, "noteType") == "query")
-}
-
-fn snapshot(entry: &Value) -> Value {
-    json!({"title": text(entry, "title"), "body": text(entry, "body"), "noteType": text(entry, "noteType"),
-           "kind": text(entry, "kind"), "folderId": text(entry, "folderId")})
-}
-
-fn changed_fields(old: Option<&Value>, next: Option<&Value>) -> Vec<String> {
-    let empty = Map::new();
-    let a = old.and_then(Value::as_object).unwrap_or(&empty);
-    let b = next.and_then(Value::as_object).unwrap_or(&empty);
-    a.keys().chain(b.keys()).filter(|k| a.get(*k) != b.get(*k)).cloned().collect::<BTreeSet<_>>().into_iter().collect()
-}
-
-fn unix_seconds(timestamp: &str) -> Option<i64> {
-    let parsed = time::OffsetDateTime::parse(timestamp, &time::format_description::well_known::Rfc3339).ok()?;
-    Some(parsed.unix_timestamp())
-}
-
-/// Scratchpad autosaves arrive every few seconds; one row per editing session is enough.
-fn merge_into_last(audit: &mut [Value], collection: &str, id: &str, now: &str) -> bool {
-    let Some(last) = audit.last_mut() else { return false };
-    let recent = match (unix_seconds(text(last, "timestamp")), unix_seconds(now)) {
-        (Some(then), Some(current)) => current - then <= AUDIT_MERGE_SECONDS,
-        _ => false,
-    };
-    if collection != "scratchpads"
-        || !recent
-        || text(last, "action") != "UPDATE"
-        || text(last, "entityType") != collection
-        || text(last, "entityId") != id
-    {
-        return false;
-    }
-    last["timestamp"] = json!(now);
-    true
-}
-
-/// Records every difference between two notebooks. The caller's audit and history are ignored:
-/// both are always rebuilt from `before`, so the UI cannot rewrite them.
-pub fn track(before: &Value, after: &mut Value, new_id: &mut dyn FnMut() -> String, now: &str) -> Result<()> {
-    let mut audit = rows(before, "audit").to_vec();
-    let mut versions = rows(before, "queryVersions").to_vec();
-    for collection in TRACKED {
-        let old_rows = by_id(rows(before, collection));
-        let new_rows = by_id(rows(after, collection));
-        let ids: BTreeSet<&String> = old_rows.keys().chain(new_rows.keys()).collect();
-        for id in ids {
-            let (old, next) = (old_rows.get(id), new_rows.get(id));
-            if old == next {
-                continue;
-            }
-            if collection == "entries" {
-                check_meeting_change(old, next)?;
-            }
-            let fields = changed_fields(old, next);
-            let restored = next.is_some_and(|n| {
-                !text(n, "restorationId").is_empty()
-                    && old.map(|o| text(o, "restorationId")) != Some(text(n, "restorationId"))
-            });
-            let action = match (old, next) {
-                (None, _) => "CREATE",
-                (_, None) => "DELETE",
-                _ if restored => "RESTORE",
-                _ => "UPDATE",
-            };
-            if action != "UPDATE" || !merge_into_last(&mut audit, collection, id, now) {
-                audit.push(json!({
-                    "id": new_id(), "entityType": collection, "entityId": id, "action": action,
-                    "timestamp": now, "userId": "local",
-                    "metadata": {
-                        "fields": fields.iter().filter(|f| !HIDDEN_IN_AUDIT.contains(&f.as_str())).collect::<Vec<_>>(),
-                        "sensitiveFieldsChanged": fields.iter().any(|f| SENSITIVE.contains(&f.as_str())),
-                    },
-                }));
-            }
-            if collection == "entries" && (is_query(old) || is_query(next)) {
-                record_version(&mut versions, id, old, next, new_id, now);
-            }
-        }
-    }
+/// Adds one security event to the audit (SM.7) and drops the oldest rows past the limit, so the
+/// log can never block saving. Rows hold an action, a time and at most an item id: no names, no
+/// values.
+pub fn push_audit(data: &mut Value, row: Value) -> Result<()> {
+    let audit = data.get_mut("audit").and_then(Value::as_array_mut).ok_or_else(|| invalid("Invalid collection"))?;
+    audit.push(row);
     let excess = audit.len().saturating_sub(MAX_AUDIT);
     audit.drain(..excess);
-    after["audit"] = Value::Array(audit);
-    after["queryVersions"] = Value::Array(versions);
+    Ok(())
+}
+
+pub fn security_row(id: String, action: &str, entity: &str, now: &str, metadata: Value) -> Value {
+    let mut row = json!({"id": id, "entityType": "security", "entityId": entity, "action": action, "timestamp": now, "userId": "local"});
+    if !metadata.is_null() {
+        row["metadata"] = metadata;
+    }
+    row
+}
+
+/// Checks the UI's changes before they are kept. The audit is a security log now (SM.7): editing
+/// a note or an account writes nothing to it. The caller's audit and history are ignored and always
+/// carried over from `before`, so the UI cannot rewrite them.
+pub fn track(before: &Value, after: &mut Value) -> Result<()> {
+    let old_entries = by_id(rows(before, "entries"));
+    for next in rows(after, "entries") {
+        check_meeting_change(old_entries.get(text(next, "id")), Some(next))?;
+    }
+    after["audit"] = Value::Array(rows(before, "audit").to_vec());
+    after["queryVersions"] = Value::Array(rows(before, "queryVersions").to_vec());
     Ok(())
 }
 
@@ -325,39 +259,8 @@ fn check_meeting_change(old: Option<&Value>, next: Option<&Value>) -> Result<()>
     Ok(())
 }
 
-fn record_version(
-    versions: &mut Vec<Value>,
-    id: &str,
-    old: Option<&Value>,
-    next: Option<&Value>,
-    new_id: &mut dyn FnMut() -> String,
-    now: &str,
-) {
-    let existing = versions.iter().filter(|v| text(v, "entityId") == id).count();
-    let mut number =
-        versions.iter().filter(|v| text(v, "entityId") == id).filter_map(|v| v["version"].as_u64()).max().unwrap_or(0);
-    if let (Some(old), 0) = (old, existing) {
-        number += 1;
-        let stamp = if text(old, "updated").is_empty() { now } else { text(old, "updated") };
-        versions.push(json!({"id": new_id(), "entityId": id, "version": number, "timestamp": stamp, "snapshot": snapshot(old)}));
-    }
-    if let Some(next) = next {
-        number += 1;
-        versions.push(json!({"id": new_id(), "entityId": id, "version": number, "timestamp": now, "snapshot": snapshot(next)}));
-    }
-    let count = versions.iter().filter(|v| text(v, "entityId") == id).count();
-    let mut remove = count.saturating_sub(MAX_QUERY_VERSIONS);
-    versions.retain(|v| {
-        if remove > 0 && text(v, "entityId") == id {
-            remove -= 1;
-            return false;
-        }
-        true
-    });
-}
-
 /// Applies the UI's changes (`incoming` against the `base` it started from) on top of `current`,
-/// refusing when another window changed the same record first.
+/// refusing when the same record changed in between.
 pub fn merge(base: &Value, incoming: &Value, current: &Value) -> Result<Value> {
     let mut result = current.clone();
     for key in TRACKED {
@@ -388,94 +291,13 @@ pub fn merge(base: &Value, incoming: &Value, current: &Value) -> Result<Value> {
     }
     if let Some(fields) = incoming.as_object() {
         for (key, value) in fields {
-            let protected = TRACKED.contains(&key.as_str()) || ["audit", "queryVersions", "_revision", "security"].contains(&key.as_str());
+            let protected = TRACKED.contains(&key.as_str()) || ["audit", "queryVersions", "_revision", "security", "vaultInfo"].contains(&key.as_str());
             if !protected && base.get(key) != Some(value) {
                 result[key.as_str()] = value.clone();
             }
         }
     }
     Ok(result)
-}
-
-pub fn scratch_state(data: &Value) -> Value {
-    json!({"scratchpads": data["scratchpads"], "scratchFolders": data["scratchFolders"],
-           "noteFolders": data["noteFolders"], "settings": data["settings"]})
-}
-
-/// Applies one Scratchpad request.
-pub fn scratch_change(data: &mut Value, request: &Value, new_id: &mut dyn FnMut() -> String, now: &str) -> Result<()> {
-    migrate(data);
-    let folder_id = text(request, "folderId").to_string();
-    let id = text(request, "id").to_string();
-    match text(request, "action") {
-        "create" => rows_mut(data, "scratchpads")?.push(json!({
-            "id": new_id(), "body": "", "folderId": folder_id, "createdAt": now, "updated": now, "revision": 0,
-        })),
-        "save" => {
-            let list = rows_mut(data, "scratchpads")?;
-            let entry = list.iter_mut().find(|e| text(e, "id") == id).ok_or(Error::Conflict)?;
-            if entry["revision"].as_i64().unwrap_or(0) != request["revision"].as_i64().unwrap_or(-1) {
-                return Err(Error::Conflict);
-            }
-            let body = request.get("body").and_then(Value::as_str).ok_or_else(|| invalid("Scratchpad is too large"))?;
-            if body.len() > MAX_SCRATCH_BYTES {
-                return Err(invalid("Scratchpad is too large"));
-            }
-            entry["revision"] = json!(entry["revision"].as_i64().unwrap_or(0) + 1);
-            entry["body"] = json!(body);
-            entry["folderId"] = json!(folder_id);
-            entry["updated"] = json!(now);
-        }
-        "clear" => {
-            let ids: Vec<&str> = request
-                .get("ids")
-                .and_then(Value::as_array)
-                .ok_or_else(|| invalid("Select entries to clear"))?
-                .iter()
-                .filter_map(Value::as_str)
-                .collect();
-            rows_mut(data, "scratchpads")?.retain(|e| !ids.contains(&text(e, "id")));
-        }
-        action @ ("folderCreate" | "folderRename" | "noteFolderCreate") => {
-            let title = text(request, "title").trim().to_string();
-            if title.is_empty() || title.chars().count() > 160 {
-                return Err(invalid("Enter a folder name (up to 160 characters)"));
-            }
-            if action == "folderRename" {
-                let folder = rows_mut(data, "scratchFolders")?.iter_mut().find(|f| text(f, "id") == id);
-                folder.ok_or_else(|| invalid("Folder not found"))?["title"] = json!(title);
-            } else {
-                let key = if action == "noteFolderCreate" { "noteFolders" } else { "scratchFolders" };
-                rows_mut(data, key)?.push(json!({"id": new_id(), "title": title}));
-            }
-        }
-        "folderDelete" => {
-            rows_mut(data, "scratchFolders")?.retain(|f| text(f, "id") != id);
-            for entry in rows_mut(data, "scratchpads")?.iter_mut().filter(|e| text(e, "folderId") == id) {
-                entry["folderId"] = json!("");
-                entry["updated"] = json!(now);
-                entry["revision"] = json!(entry["revision"].as_i64().unwrap_or(0) + 1);
-            }
-        }
-        "convert" => {
-            let title = text(request, "title").trim().to_string();
-            let entry = rows(data, "scratchpads").iter().find(|e| text(e, "id") == id).cloned();
-            let entry = entry.filter(|_| !title.is_empty()).ok_or_else(|| invalid("Enter a note title"))?;
-            if !folder_id.is_empty() && !rows(data, "noteFolders").iter().any(|f| text(f, "id") == folder_id) {
-                return Err(invalid("Destination folder not found"));
-            }
-            let note = json!({
-                "id": new_id(), "kind": "note", "noteType": "other", "title": title, "body": entry["body"],
-                "folderId": folder_id, "environment": "", "favorite": false, "updated": now,
-                "createdAt": entry["createdAt"], "convertedFrom": id, "url": "", "username": "", "secret": "", "date": "",
-            });
-            rows_mut(data, "entries")?.push(note);
-            rows_mut(data, "scratchpads")?.retain(|e| text(e, "id") != id);
-        }
-        "privacy" => data["settings"]["defaultPrivacyMode"] = json!(text(request, "mode")),
-        _ => return Err(invalid("Unknown scratchpad action")),
-    }
-    validate(data)
 }
 
 pub fn is_production_secret(entry: &Value) -> bool {
@@ -514,20 +336,8 @@ mod tests {
 
     const NOW: &str = "2026-11-05T10:00:00Z";
 
-    fn ids() -> impl FnMut() -> String {
-        let mut n = 0;
-        move || {
-            n += 1;
-            format!("id-{n}")
-        }
-    }
-
     fn note(id: &str, title: &str) -> Value {
         json!({"id": id, "kind": "note", "noteType": "other", "title": title, "body": "text", "updated": NOW})
-    }
-
-    fn query(id: &str, body: &str) -> Value {
-        json!({"id": id, "kind": "note", "noteType": "query", "title": "q", "body": body, "updated": NOW})
     }
 
     fn with_entries(entries: Vec<Value>) -> Value {
@@ -620,18 +430,22 @@ mod tests {
     }
 
     #[test]
-    fn audit_never_contains_secret_values_or_names() {
+    fn editing_writes_nothing_to_the_security_audit() {
         let before = with_entries(vec![]);
         let mut after = with_entries(vec![json!({
             "id": "c", "kind": "credential", "title": "Bank title", "body": "body-value", "secret": "pass-value", "username": "user-value", "environment": "Personal"
         })]);
-        track(&before, &mut after, &mut ids(), NOW).unwrap();
-        let audit = after["audit"].to_string();
-        for leaked in ["Bank title", "body-value", "pass-value", "user-value", "\"secret\"", "\"title\""] {
-            assert!(!audit.contains(leaked), "audit leaked {leaked}");
-        }
-        assert_eq!(after["audit"][0]["action"], "CREATE");
-        assert_eq!(after["audit"][0]["metadata"]["sensitiveFieldsChanged"], true);
+        track(&before, &mut after).unwrap();
+        assert_eq!(after["audit"], json!([]));
+    }
+
+    #[test]
+    fn security_rows_never_hold_names_or_values() {
+        let mut data = empty_notebook();
+        push_audit(&mut data, security_row("1".into(), "REVEAL", "c", NOW, Value::Null)).unwrap();
+        assert_eq!(data["audit"][0]["action"], "REVEAL");
+        assert_eq!(data["audit"][0]["entityType"], "security");
+        assert!(data["audit"][0].get("metadata").is_none());
     }
 
     #[test]
@@ -641,69 +455,23 @@ mod tests {
         let mut after = before.clone();
         after["audit"] = json!([]);
         after["queryVersions"] = json!([{"id": "forged"}]);
-        track(&before, &mut after, &mut ids(), NOW).unwrap();
+        track(&before, &mut after).unwrap();
         assert_eq!(after["audit"][0]["id"], "real");
         assert_eq!(after["queryVersions"], json!([]));
     }
 
     #[test]
-    fn query_history_keeps_old_and_new_versions() {
-        let before = with_entries(vec![query("q", "select 1")]);
-        let mut after = with_entries(vec![query("q", "select 2")]);
-        track(&before, &mut after, &mut ids(), NOW).unwrap();
-        let versions = after["queryVersions"].as_array().unwrap();
-        assert_eq!(versions.len(), 2);
-        assert_eq!(versions[0]["snapshot"]["body"], "select 1");
-        assert_eq!(versions[1]["snapshot"]["body"], "select 2");
-        assert_eq!(versions[1]["version"], 2);
-    }
-
-    #[test]
-    fn query_history_is_capped_per_query_and_keeps_numbering() {
-        let mut data = with_entries(vec![query("q", "0")]);
-        let mut next_id = ids();
-        for n in 1..=(MAX_QUERY_VERSIONS + 20) {
-            let before = data.clone();
-            data["entries"][0]["body"] = json!(n.to_string());
-            track(&before, &mut data, &mut next_id, NOW).unwrap();
-        }
-        let versions = data["queryVersions"].as_array().unwrap();
-        assert_eq!(versions.len(), MAX_QUERY_VERSIONS);
-        assert_eq!(versions.last().unwrap()["version"], (MAX_QUERY_VERSIONS + 21) as u64);
-    }
-
-    #[test]
-    fn restored_query_is_audited_as_restore() {
-        let before = with_entries(vec![query("q", "new")]);
-        let mut restored = query("q", "old");
-        restored["restorationId"] = json!("r1");
-        let mut after = with_entries(vec![restored]);
-        track(&before, &mut after, &mut ids(), NOW).unwrap();
-        assert_eq!(after["audit"][0]["action"], "RESTORE");
+    fn secure_note_types_survive_migration() {
+        let mut data = with_entries(vec![json!({"id": "r", "kind": "note", "noteType": "recovery", "title": "codes", "body": ""})]);
+        migrate(&mut data);
+        assert_eq!(data["entries"][0]["noteType"], "recovery");
     }
 
     #[test]
     fn invalid_meeting_change_is_rejected() {
         let before = with_entries(vec![]);
         let mut after = with_entries(vec![json!({"id": "m", "kind": "meeting", "title": "t", "body": "", "meetingFrequency": "ONCE", "meetingTime": "25:00", "meetingDate": "2026-01-01", "meetingStatus": "PROCESSING"})]);
-        assert!(track(&before, &mut after, &mut ids(), NOW).is_err());
-    }
-
-    #[test]
-    fn scratch_autosaves_share_one_audit_row() {
-        let mut data = empty_notebook();
-        let mut next_id = ids();
-        let before = data.clone();
-        scratch_change(&mut data, &json!({"action": "create"}), &mut next_id, NOW).unwrap();
-        track(&before, &mut data, &mut next_id, NOW).unwrap();
-        let id = data["scratchpads"][0]["id"].as_str().unwrap().to_string();
-        for n in 0..500 {
-            let before = data.clone();
-            let request = json!({"action": "save", "id": id, "body": format!("v{n}"), "revision": n});
-            scratch_change(&mut data, &request, &mut next_id, NOW).unwrap();
-            track(&before, &mut data, &mut next_id, NOW).unwrap();
-        }
-        assert_eq!(data["audit"].as_array().unwrap().len(), 2, "CREATE plus one merged UPDATE");
+        assert!(track(&before, &mut after).is_err());
     }
 
     #[test]
@@ -711,14 +479,12 @@ mod tests {
         let mut data = with_entries(vec![note("a", "0")]);
         let filler: Vec<Value> = (0..MAX_AUDIT).map(|n| json!({"id": format!("old-{n}")})).collect();
         data["audit"] = Value::Array(filler);
-        let mut next_id = ids();
         for n in 0..50 {
-            let before = data.clone();
-            data["entries"][0]["title"] = json!(n.to_string());
-            track(&before, &mut data, &mut next_id, NOW).unwrap();
+            push_audit(&mut data, security_row(format!("new-{n}"), "UNLOCK", "local", NOW, Value::Null)).unwrap();
             validate(&mut data).unwrap();
         }
         assert_eq!(data["audit"].as_array().unwrap().len(), MAX_AUDIT);
+        assert_eq!(data["audit"].as_array().unwrap().last().unwrap()["id"], "new-49");
     }
 
     #[test]
@@ -750,34 +516,6 @@ mod tests {
         let merged = merge(&base, &incoming, &base).unwrap();
         let titles: Vec<&str> = merged["entries"].as_array().unwrap().iter().map(|e| text(e, "id")).collect();
         assert_eq!(titles, ["b", "c"]);
-    }
-
-    #[test]
-    fn scratch_revision_conflict_is_refused() {
-        let mut data = empty_notebook();
-        data["scratchpads"] = json!([{"id": "s", "body": "", "folderId": "", "revision": 3}]);
-        let stale = json!({"action": "save", "id": "s", "body": "x", "revision": 2});
-        assert!(matches!(scratch_change(&mut data, &stale, &mut ids(), NOW), Err(Error::Conflict)));
-    }
-
-    #[test]
-    fn deleting_a_folder_keeps_its_notes() {
-        let mut data = empty_notebook();
-        data["scratchFolders"] = json!([{"id": "f", "title": "Work"}]);
-        data["scratchpads"] = json!([{"id": "s", "body": "keep", "folderId": "f", "revision": 0}]);
-        scratch_change(&mut data, &json!({"action": "folderDelete", "id": "f"}), &mut ids(), NOW).unwrap();
-        assert_eq!(data["scratchpads"][0]["body"], "keep");
-        assert_eq!(data["scratchpads"][0]["folderId"], "");
-    }
-
-    #[test]
-    fn converting_moves_a_scratchpad_to_notes() {
-        let mut data = empty_notebook();
-        data["scratchpads"] = json!([{"id": "s", "body": "keep me", "folderId": "", "createdAt": NOW}]);
-        scratch_change(&mut data, &json!({"action": "convert", "id": "s", "title": "Title"}), &mut ids(), NOW).unwrap();
-        assert_eq!(data["scratchpads"], json!([]));
-        assert_eq!(data["entries"][0]["body"], "keep me");
-        assert_eq!(data["entries"][0]["kind"], "note");
     }
 
     #[test]
