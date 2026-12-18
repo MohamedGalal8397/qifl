@@ -2,6 +2,10 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Least privilege: app commands only, no filesystem, shell or HTTP plugins.",
-  "windows": ["main", "scratch"],
-  "permissions": ["core:event:default"]
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:event:default"
+  ]
 }

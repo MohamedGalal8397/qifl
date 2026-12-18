@@ -13,25 +13,14 @@
     "windows": [
       {
         "label": "main",
-        "title": "Daftar",
+        "title": "قفل · Qifl",
         "url": "index.html",
-        "width": 1320,
-        "height": 900,
+        "width": 1440,
+        "height": 920,
         "minWidth": 480,
         "minHeight": 650,
         "additionalBrowserArgs": "--disable-gpu --disable-software-rasterizer --disable-extensions --disable-background-networking --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AutofillServerCommunication,OptimizationHints,Translate",
         "create": false
-      },
-      {
-        "label": "scratch",
-        "title": "Daftar Scratchpad",
-        "url": "scratchpad.html",
-        "width": 1120,
-        "height": 850,
-        "minWidth": 320,
-        "minHeight": 320,
-        "create": false,
-        "additionalBrowserArgs": "--disable-gpu --disable-software-rasterizer --disable-extensions --disable-background-networking --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AutofillServerCommunication,OptimizationHints,Translate"
       }
     ],
     "security": {
