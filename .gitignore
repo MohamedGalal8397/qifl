@@ -4,10 +4,11 @@ release/
 __pycache__/
 *.pending.json
 vault*.json
+*.qifl
 *.daftar
 backups/
 src-tauri/target/
 src-tauri/gen/
 /јț/
 dist-ui/
-Daftar-Setup.exe
+*-setup.exe

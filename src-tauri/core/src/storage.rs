@@ -12,9 +12,14 @@ use time::{Date, Duration, OffsetDateTime};
 use crate::error::{Error, Result};
 
 pub const MAX_VAULT_BYTES: usize = 50 * 1024 * 1024;
-const VAULT_FILE: &str = "vault.daftar";
-const PREVIOUS_FILE: &str = "vault.previous.daftar";
+const EXTENSION: &str = "qifl";
+/// Files written before the rename to Qifl end in `.daftar`; they are renamed when a store opens.
+const OLD_EXTENSION: &str = "daftar";
+const VAULT_FILE: &str = "vault.qifl";
+const PREVIOUS_FILE: &str = "vault.previous.qifl";
 const BACKUP_DIR: &str = "backups";
+/// Left in the old data folder once its files are copied to the new one.
+pub const MOVED_NOTE: &str = "MOVED-TO-QIFL.txt";
 const DAILY_KEPT: usize = 7;
 const WEEKLY_KEPT: usize = 4;
 
@@ -35,6 +40,7 @@ pub struct Loaded {
 impl Store {
     pub fn new(directory: impl Into<PathBuf>) -> Self {
         let directory = directory.into();
+        rename_old_files(&directory);
         Store { file: directory.join(VAULT_FILE), previous: directory.join(PREVIOUS_FILE), directory }
     }
 
@@ -97,7 +103,7 @@ impl Store {
         }
         let folder = self.directory.join(BACKUP_DIR);
         fs::create_dir_all(&folder)?;
-        let target = folder.join(format!("auto-{}.daftar", stamp(now.date())?));
+        let target = folder.join(format!("auto-{}.{EXTENSION}", stamp(now.date())?));
         if !target.exists() {
             fs::copy(&self.file, &target)?;
         }
@@ -111,7 +117,7 @@ impl Store {
         let time = now
             .format(format_description!("[year][month][day]-[hour][minute][second]"))
             .map_err(|_| Error::Storage)?;
-        let target = folder.join(format!("before-restore-{time}.daftar"));
+        let target = folder.join(format!("before-restore-{time}.{EXTENSION}"));
         fs::copy(&self.file, &target)?;
         Ok(target)
     }
@@ -195,8 +201,73 @@ fn stamp(date: Date) -> Result<String> {
 
 fn backup_date(path: &Path) -> Option<Date> {
     let name = path.file_name()?.to_str()?;
-    let digits = name.strip_prefix("auto-")?.strip_suffix(".daftar")?;
+    let rest = name.strip_prefix("auto-")?;
+    let digits = rest.strip_suffix(".qifl").or_else(|| rest.strip_suffix(".daftar"))?;
     Date::parse(digits, format_description!("[year][month][day]")).ok()
+}
+
+/// Renames files from before the rename to Qifl (`vault.daftar`, `backups/auto-….daftar`) to
+/// `.qifl`. Best effort: when the vault file can't be renamed it is copied instead, and a backup
+/// that keeps its old name is still found by its date.
+fn rename_old_files(directory: &Path) {
+    for name in ["vault", "vault.previous"] {
+        let old = directory.join(format!("{name}.{OLD_EXTENSION}"));
+        let new = directory.join(format!("{name}.{EXTENSION}"));
+        if old.is_file() && !new.exists() && fs::rename(&old, &new).is_err() {
+            let _ = fs::copy(&old, &new);
+        }
+    }
+    let Ok(entries) = fs::read_dir(directory.join(BACKUP_DIR)) else { return };
+    for path in entries.filter_map(|e| e.ok().map(|e| e.path())) {
+        if path.extension().is_some_and(|e| e == OLD_EXTENSION) {
+            let new = path.with_extension(EXTENSION);
+            if !new.exists() {
+                let _ = fs::rename(&path, &new);
+            }
+        }
+    }
+}
+
+/// Copies a vault folder from the old app name (`%LOCALAPPDATA%\Daftar`) to the new one, once:
+/// the vault, its previous copy, the backups and the duress vault. Nothing is deleted; the old
+/// folder gets a note saying where the vault went. Returns whether anything was copied.
+pub fn move_folder(old: &Path, new: &Path) -> Result<bool> {
+    let has_vault = |dir: &Path| [VAULT_FILE, "vault.daftar"].iter().any(|f| dir.join(f).is_file());
+    if has_vault(new) || !has_vault(old) {
+        return Ok(false);
+    }
+    fs::create_dir_all(new)?;
+    for entry in fs::read_dir(old)? {
+        let path = entry?.path();
+        let Some(name) = path.file_name() else { continue };
+        let vault_file = path.is_file() && path.extension().is_some_and(|e| e == EXTENSION || e == OLD_EXTENSION);
+        if vault_file {
+            fs::copy(&path, new.join(name))?;
+        } else if path.is_dir() && (name == BACKUP_DIR || name == "duress") {
+            copy_tree(&path, &new.join(name))?;
+        }
+    }
+    let note = format!(
+        "Your vault was copied to {} when Qifl started for the first time.\r\n\
+         This folder is a spare copy. Once Qifl opens your vault, you can uninstall Daftar and delete it.\r\n",
+        new.display()
+    );
+    let _ = fs::write(old.join(MOVED_NOTE), note);
+    Ok(true)
+}
+
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let path = entry?.path();
+        let Some(name) = path.file_name() else { continue };
+        if path.is_dir() {
+            copy_tree(&path, &to.join(name))?;
+        } else {
+            fs::copy(&path, to.join(name))?;
+        }
+    }
+    Ok(())
 }
 
 /// Days between now and a date, for tests of rotation.
@@ -225,7 +296,7 @@ mod tests {
         store.write(VALID).unwrap();
         store.write(NEWER).unwrap();
         assert_eq!(store.load().unwrap().unwrap().text, NEWER);
-        assert!(!dir.path().join("vault.daftar.tmp").exists());
+        assert!(!dir.path().join("vault.qifl.tmp").exists());
         assert_eq!(fs::read_to_string(dir.path().join(PREVIOUS_FILE)).unwrap(), VALID);
     }
 
@@ -252,7 +323,7 @@ mod tests {
         let store = Store::new(dir.path());
         store.write(VALID).unwrap();
         // A crash before the rename leaves only a partial temporary file.
-        fs::write(dir.path().join("vault.daftar.tmp"), &NEWER[..10]).unwrap();
+        fs::write(dir.path().join("vault.qifl.tmp"), &NEWER[..10]).unwrap();
         assert_eq!(store.load().unwrap().unwrap().text, VALID);
         store.write(NEWER).unwrap();
         assert_eq!(store.load().unwrap().unwrap().text, NEWER);
@@ -268,7 +339,7 @@ mod tests {
         fs::write(store.file(), "{ damaged").unwrap();
         let loaded = store.load().unwrap().unwrap();
         assert_eq!(loaded.text, VALID);
-        assert_eq!(loaded.recovered_from.as_deref(), Some("auto-20261102.daftar"));
+        assert_eq!(loaded.recovered_from.as_deref(), Some("auto-20261102.qifl"));
     }
 
     #[test]
@@ -344,4 +415,57 @@ mod tests {
         }
         assert!(copy.exists());
     }
+
+    #[test]
+    fn files_from_before_the_rename_are_renamed_and_still_open() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("vault.daftar"), VALID).unwrap();
+        fs::create_dir_all(dir.path().join("backups")).unwrap();
+        fs::write(dir.path().join("backups").join("auto-20261101.daftar"), VALID).unwrap();
+        let store = Store::new(dir.path());
+        assert_eq!(store.load().unwrap().unwrap().text, VALID);
+        assert!(dir.path().join("vault.qifl").is_file());
+        assert!(!dir.path().join("vault.daftar").exists());
+        assert!(dir.path().join("backups").join("auto-20261101.qifl").is_file());
+    }
+
+    #[test]
+    fn an_old_backup_name_still_counts_as_a_backup() {
+        assert!(backup_date(Path::new("auto-20261101.daftar")).is_some());
+        assert!(backup_date(Path::new("auto-20261101.qifl")).is_some());
+        assert!(backup_date(Path::new("auto-20261101.txt")).is_none());
+    }
+
+    #[test]
+    fn the_old_folder_is_copied_once_and_left_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = (dir.path().join("Daftar"), dir.path().join("Qifl"));
+        fs::create_dir_all(old.join("backups")).unwrap();
+        fs::create_dir_all(old.join("duress")).unwrap();
+        fs::write(old.join("vault.daftar"), VALID).unwrap();
+        fs::write(old.join("backups").join("auto-20261101.daftar"), VALID).unwrap();
+        fs::write(old.join("duress").join("vault.daftar"), NEWER).unwrap();
+        fs::write(old.join("daftar.exe"), "program").unwrap();
+
+        assert!(move_folder(&old, &new).unwrap());
+        assert_eq!(Store::new(&new).load().unwrap().unwrap().text, VALID);
+        assert_eq!(Store::new(new.join("duress")).load().unwrap().unwrap().text, NEWER);
+        assert!(new.join("backups").join("auto-20261101.qifl").is_file());
+        assert!(!new.join("daftar.exe").exists());
+        assert!(old.join("vault.daftar").is_file(), "the old folder stays as a spare copy");
+        assert!(old.join(MOVED_NOTE).is_file());
+
+        // A second start, or a newer vault already in the new folder, copies nothing.
+        Store::new(&new).write(NEWER).unwrap();
+        assert!(!move_folder(&old, &new).unwrap());
+        assert_eq!(Store::new(&new).load().unwrap().unwrap().text, NEWER);
+    }
+
+    #[test]
+    fn nothing_is_copied_without_an_old_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!move_folder(&dir.path().join("Daftar"), &dir.path().join("Qifl")).unwrap());
+        assert!(!dir.path().join("Qifl").exists());
+    }
+
 }

@@ -1,11 +1,11 @@
 {
-  "name": "daftar",
-  "productName": "Daftar",
+  "name": "qifl",
+  "productName": "Qifl",
   "version": "2.0.0",
   "private": true,
-  "description": "Qifl (formerly Daftar): a local vault for accounts, secure notes and money",
+  "description": "Qifl: a local vault for accounts, secure notes and money",
   "scripts": {
-    "test": "node tests/model.test.cjs && cd src-tauri && cargo test -p daftar-core -p daftar",
+    "test": "node tests/model.test.cjs && cd src-tauri && cargo test -p qifl-core -p qifl",
     "audit": "node scripts/audit.cjs",
     "e2e": "node tests/e2e.cjs",
     "build": "tauri build"

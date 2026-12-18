@@ -10,7 +10,7 @@
       return null;
     }
   };
-  const lang = (get('qifl.lang') || get('daftar.language')) === 'en' ? 'en' : 'ar';
+  const lang = get('qifl.lang') === 'en' ? 'en' : 'ar';
   root.lang = lang;
   root.dir = lang === 'ar' ? 'rtl' : 'ltr';
   const theme = get('qifl.theme') || 'system';

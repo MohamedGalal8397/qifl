@@ -18,6 +18,7 @@ use crate::masar::{self, ExportReport, Removed};
 use crate::model;
 use crate::storage::Store;
 
+/// Part of every existing vault's encryption (from the app's old name), so it never changes.
 const PAYLOAD_AAD: &[u8] = b"daftar:payload:v2";
 const MIN_PASSWORD: usize = 8;
 const MAX_PASSWORD: usize = 1024;
@@ -801,7 +802,7 @@ mod tests {
         let mut vault = fx.vault();
         vault.create(PASSWORD).unwrap();
         add(&mut vault, note("n", "Private title"));
-        let raw = std::fs::read_to_string(fx.dir.path().join("data").join("vault.daftar")).unwrap();
+        let raw = std::fs::read_to_string(fx.dir.path().join("data").join("vault.qifl")).unwrap();
         assert!(!raw.contains("Private title"));
         assert!(!raw.contains("saved text"));
         let mut reopened = fx.vault();
@@ -1187,7 +1188,7 @@ mod tests {
         add(&mut vault, note("n", "Backed up"));
         add(&mut vault, note("m", "Second save"));
         vault.lock();
-        std::fs::write(fx.dir.path().join("data").join("vault.daftar"), "{ damaged").unwrap();
+        std::fs::write(fx.dir.path().join("data").join("vault.qifl"), "{ damaged").unwrap();
         let view = vault.unlock(PASSWORD).unwrap();
         assert!(titles(&view).contains(&"Backed up".to_string()));
         assert!(vault.recovered_from().is_some());
@@ -1235,7 +1236,7 @@ mod tests {
         let mut vault = fx.vault();
         vault.create(PASSWORD).unwrap();
         vault.lock();
-        let path = fx.dir.path().join("data").join("vault.daftar");
+        let path = fx.dir.path().join("data").join("vault.qifl");
         let mut file: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         file["password"]["kdf"]["t"] = json!(2);
         std::fs::write(&path, file.to_string()).unwrap();

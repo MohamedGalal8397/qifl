@@ -187,7 +187,7 @@ fn pick(row: &Value, keys: &[&str]) -> Map<String, Value> {
 /// Secure note types: they stay in this vault and never go to Masar (SM.4).
 pub const SECURE_NOTE_TYPES: [&str; 4] = ["recovery", "apikey", "license", "text"];
 
-/// What kind an entry is in Masar's import (`WorkImportService.DAFTAR_KINDS`), or None to keep it here.
+/// What kind an entry is in Masar's import (the kinds `WorkImportService` accepts), or None to keep it here.
 fn masar_kind(entry: &Value) -> Option<&'static str> {
     match (text(entry, "kind"), text(entry, "noteType")) {
         ("link", _) => Some("link"),

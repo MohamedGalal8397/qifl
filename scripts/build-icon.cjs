@@ -11,7 +11,7 @@ const preview = process.argv[2];
 const large = fs.readFileSync(path.join(root, 'icons', 'icon.svg'), 'utf8');
 const small = fs.readFileSync(path.join(root, 'icons', 'icon-small.svg'), 'utf8');
 const pause = ms => new Promise(r => setTimeout(r, ms));
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'daftar-icon-'));
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'qifl-icon-'));
 const port = 9433;
 const chrome = spawn(
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',

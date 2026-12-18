@@ -163,7 +163,7 @@ function vaultError(code) {
     locked: t('الخزنة مقفولة.', 'The vault is locked.'),
     vault_exists: t('فيه خزنة على الجهاز ده بالفعل.', 'A vault already exists on this device.'),
     no_vault: t('مفيش خزنة على الجهاز ده.', 'No vault was found on this device.'),
-    corrupt: t('الملف ده بايظ أو مش ملف قفل/دفتر.', 'This file is damaged or is not a Qifl/Daftar file.'),
+    corrupt: t('الملف ده بايظ أو مش ملف قفل.', 'This file is damaged or is not a Qifl file.'),
     too_large: t('الخزنة كبيرة قوي على الحفظ.', 'The vault is too large to save.'),
     weak_password: t('استخدم كلمة سر مختلفة، 8 حروف على الأقل.', 'Use a different password of at least 8 characters.'),
     reauth_required: t('أكّد كلمة السر تاني عشان تكمل.', 'Confirm your password again to continue.'),

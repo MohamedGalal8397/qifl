@@ -104,7 +104,7 @@ Views.settings = {
     </section>
     <section class="settings-sec panel"><h2>${t('البيانات', 'Data')}</h2>
       ${setting(t('نسخة احتياطية مشفّرة', 'Encrypted backup'), t('آخر نسخة: ', 'Last backup: ') + ago(info.lastBackupAt), `<button class="btn small primary" data-act="backup">${t('اعمل نسخة', 'Back up')}</button>`)}
-      ${setting(t('استرجع نسخة', 'Restore a backup'), t('الخزنة الحالية بيتعملها نسخة الأول في فولدر البيانات.', 'The current vault is copied to the data folder first.'), `<label class="btn small">${t('اختار ملف', 'Choose a file')}<input type="file" accept=".daftar,.json" data-restore hidden></label>`)}
+      ${setting(t('استرجع نسخة', 'Restore a backup'), t('الخزنة الحالية بيتعملها نسخة الأول في فولدر البيانات.', 'The current vault is copied to the data folder first.'), `<label class="btn small">${t('اختار ملف', 'Choose a file')}<input type="file" accept=".qifl,.daftar,.json" data-restore hidden></label>`)}
       ${setting(t('استورد ملفات نصية', 'Import text files'), t('ملفات notepad القديمة بتدخل كملاحظات مخفية، وملف الحسابات تقسّمه بعدها.', 'Old notepad files come in as hidden notes; split an accounts file afterwards.'), `<label class="btn small">${t('اختار ملفات', 'Choose files')}<input type="file" accept=".txt,.md,.sql" multiple data-import hidden></label>`)}
       ${setting(t('فولدر البيانات', 'Data folder'), '', `<button class="btn small" data-act="openFolder">${icon('folder')}${t('افتح', 'Open')}</button>`)}
     </section>
@@ -124,7 +124,7 @@ Views.settings = {
       }
     </section>
     <section class="settings-sec panel"><h2>${t('عن قفل', 'About Qifl')}</h2>
-      <p class="card-b muted">${t('قفل (اسمه القديم دفتر) خزنة محلية: الحسابات والملاحظات الآمنة والفلوس. متشفّرة بـ AES-256-GCM ومفتاحها من Argon2id، ومفيش أي حاجة بتطلع من الجهاز.', 'Qifl (formerly Daftar) is a local vault: accounts, secure notes and money. Encrypted with AES-256-GCM under an Argon2id key; nothing leaves this PC.')}</p></section>`;
+      <p class="card-b muted">${t('قفل خزنة محلية: الحسابات والملاحظات الآمنة والفلوس. متشفّرة بـ AES-256-GCM ومفتاحها من Argon2id، ومفيش أي حاجة بتطلع من الجهاز.', 'Qifl is a local vault: accounts, secure notes and money. Encrypted with AES-256-GCM under an Argon2id key; nothing leaves this PC.')}</p></section>`;
   }
 };
 
@@ -207,7 +207,7 @@ Act.backup = async () => {
   if (!v) return;
   try {
     await settle();
-    const saved = await desktopVault.exportBackup(v.password, null, `qifl-backup-${M.localDate()}.daftar`);
+    const saved = await desktopVault.exportBackup(v.password, null, `qifl-backup-${M.localDate()}.qifl`);
     if (saved) toast(t('النسخة اتحفظت.', 'Backup saved.'));
     await reread();
   } catch (error) {
@@ -341,7 +341,7 @@ Views.masar = {
       <p>${counts}</p>
       <div class="steps">
         <div class="step ${exported ? 'done' : ''}"><h3>${t('اعمل ملف النقل', 'Make the Masar file')}</h3><p>${t('ملف JSON فيه الشغل بس. أي حاجة شكلها باسورد أو كارت أو مفتاح بتتساب هنا.', 'A JSON file with the work parts only. Anything that looks like a password, card or key stays here.')}${exported ? ' · ' + t('آخر ملف: ', 'Last file: ') + esc(fmtDate(info.masarExportAt, true)) : ''}</p><button class="btn primary small" data-act="exportMasar">${icon('file')}${t('اعمل الملف', 'Make the file')}</button></div>
-        <div class="step"><h3>${t('استورده في مسار', 'Import it in Masar')}</h3><p>${t('في مسار: الشغل ← استيراد ← اختار "قفل/دفتر" وارفع الملف. راجع المعاينة واستورد.', 'In Masar: Work → Import → choose "Qifl/Daftar" and upload the file. Check the preview, then import.')}</p></div>
+        <div class="step"><h3>${t('استورده في مسار', 'Import it in Masar')}</h3><p>${t('في مسار: الشغل ← استيراد ← اختار "قفل" وارفع الملف. راجع المعاينة واستورد.', 'In Masar: Work → Import → choose "Qifl" and upload the file. Check the preview, then import.')}</p></div>
         <div class="step"><h3>${t('شيلهم من هنا', 'Remove them here')}</h3><p>${t('بعد ما تتأكد إنهم وصلوا مسار. بتتعمل نسخة من الخزنة الأول.', 'After you check they arrived in Masar. A copy of the vault is made first.')}</p><button class="btn small danger" data-act="removeMoved" ${exported ? '' : 'disabled'}>${icon('trash')}${t('شيلهم', 'Remove them')}</button></div>
       </div>`;
   }

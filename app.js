@@ -17,7 +17,7 @@ function applyGate() {
   $('password').autocomplete = creating ? 'new-password' : 'current-password';
   $('forgotPassword').hidden = gateMode !== 'unlock';
   $('startFresh').hidden = gateMode !== 'legacy';
-  $('unlockButton').textContent = creating ? t('اعمل الخزنة', 'Create the vault') : gateMode === 'legacy' ? t('انقل خزنة دفتر', 'Move the Daftar vault') : t('افتح', 'Open');
+  $('unlockButton').textContent = creating ? t('اعمل الخزنة', 'Create the vault') : gateMode === 'legacy' ? t('انقل خزنتك القديمة', 'Move your old vault') : t('افتح', 'Open');
   $('gateHint').textContent = creating
     ? t('اختار كلمة سر للخزنة الجديدة. مفيش حاجة ترجّعها غير رمز الاسترداد.', 'Choose a password for the new vault. Only the recovery code can bring it back.')
     : gateMode === 'legacy'

@@ -7,7 +7,7 @@ const fs = require('node:fs'),
   path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
-const exe = path.join(root, 'src-tauri', 'target', 'debug', 'daftar.exe');
+const exe = path.join(root, 'src-tauri', 'target', 'debug', 'qifl.exe');
 const port = 9411;
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const PASSWORD = 'first-password-1',
@@ -68,14 +68,14 @@ async function connect(match) {
 async function launch(dataDir, legacyFile, autoLockSeconds) {
   const env = {
     ...process.env,
-    DAFTAR_DATA_DIR: dataDir,
+    QIFL_DATA_DIR: dataDir,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-gpu`,
     WEBVIEW2_USER_DATA_FOLDER: path.join(dataDir, '..', 'webview'),
-    DAFTAR_CLIPBOARD_SECONDS: '2',
-    ...(autoLockSeconds ? { DAFTAR_AUTOLOCK_SECONDS: String(autoLockSeconds) } : {})
+    QIFL_CLIPBOARD_SECONDS: '2',
+    ...(autoLockSeconds ? { QIFL_AUTOLOCK_SECONDS: String(autoLockSeconds) } : {})
   };
-  if (legacyFile) env.DAFTAR_LEGACY_FILE = legacyFile;
-  else delete env.DAFTAR_LEGACY_FILE;
+  if (legacyFile) env.QIFL_LEGACY_FILE = legacyFile;
+  else delete env.QIFL_LEGACY_FILE;
   app = spawn(exe, [], { env, stdio: 'ignore' });
   const page = await connect('tauri.localhost');
   await poll(() => page.run(`!$('unlockButton').disabled && !!$('gateHint').textContent`), 'gate');
@@ -131,9 +131,9 @@ const hasNote = (page, title) => page.run(`db.entries.some(e=>e.title===${JSON.s
       } catch {}
   });
   assert.ok(fs.existsSync(exe), 'Run "cargo build" in src-tauri first.');
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'daftar-e2e-'));
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'qifl-e2e-'));
   const data = path.join(base, 'data'),
-    vaultFile = path.join(data, 'vault.daftar');
+    vaultFile = path.join(data, 'vault.qifl');
   try {
     let page = await launch(data);
 
@@ -415,7 +415,7 @@ const hasNote = (page, title) => page.run(`db.entries.some(e=>e.title===${JSON.s
     await unlocked(page);
     await ackRecovery(page);
 
-    // Closing keeps Daftar in the tray, and the global shortcut brings it back ready to type.
+    // Closing keeps Qifl in the tray, and the global shortcut brings it back ready to type.
     execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${app.pid}).CloseMainWindow()`], { stdio: 'ignore' });
     await pause(500);
     check('closing the window keeps the app running', (await page.run(`!!db`)) === true);

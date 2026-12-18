@@ -1,4 +1,4 @@
-//! Qifl (formerly Daftar) vault engine: encryption, storage and data rules, with no UI dependency.
+//! Qifl vault engine: encryption, storage and data rules, with no UI dependency.
 
 pub mod crypto;
 pub mod error;

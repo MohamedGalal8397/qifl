@@ -1,8 +1,8 @@
 [package]
-name = "daftar-core"
+name = "qifl-core"
 version = "2.0.0"
 edition = "2021"
-description = "Daftar vault engine: encryption, storage and data model, with no UI dependency"
+description = "Qifl vault engine: encryption, storage and data model, with no UI dependency"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

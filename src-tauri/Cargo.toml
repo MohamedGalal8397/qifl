@@ -1,7 +1,7 @@
 [package]
-name = "daftar"
+name = "qifl"
 version = "2.0.0"
-description = "Qifl (formerly Daftar): a private, encrypted vault for accounts, secure notes and money"
+description = "Qifl: a private, encrypted vault for accounts, secure notes and money"
 edition = "2021"
 rust-version = "1.80"
 
@@ -16,7 +16,7 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-daftar-core = { path = "core" }
+qifl-core = { path = "core" }
 arboard = { version = "3", default-features = false }
 
 [target.'cfg(windows)'.dependencies]

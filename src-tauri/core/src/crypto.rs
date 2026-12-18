@@ -76,6 +76,7 @@ impl Kdf {
 
     /// Authenticated header text, so a changed parameter fails decryption.
     pub fn aad(&self, purpose: &str, salt: &str) -> String {
+        // "daftar:" is the app's old name. It is part of every existing vault's key, so it stays.
         format!("daftar:{purpose}:argon2id:{}:{}:{}:{salt}", self.m, self.t, self.p)
     }
 }

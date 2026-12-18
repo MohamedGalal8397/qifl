@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::Duration;
 
-use daftar_core::masar::secret_reason;
+use qifl_core::masar::secret_reason;
 use serde_json::{json, Value};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -99,7 +99,7 @@ pub fn inbox(port: u16, text: &str) -> Result<Value, String> {
 /// `qifl://pay/<id>` link back to the bill here.
 pub fn reminder(port: u16, title: &str, every: &str, first: &str, id: &str) -> Result<Value, String> {
     let title = plain(title, 200)?;
-    if !matches!(every, "month" | "year") || !daftar_core::model::is_date(first) || !crate::valid_id(id) {
+    if !matches!(every, "month" | "year") || !qifl_core::model::is_date(first) || !crate::valid_id(id) {
         return Err("invalid_text".into());
     }
     let body = json!({"title": title, "notes": format!("qifl://pay/{id}"), "every": every, "first": first});

@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-use daftar_core::crypto::{self, Kdf};
-use daftar_core::vault::{system_clock, Vault};
+use qifl_core::crypto::{self, Kdf};
+use qifl_core::vault::{system_clock, Vault};
 use serde_json::{json, Value};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -56,7 +56,7 @@ impl App {
     }
 }
 
-fn fail(error: daftar_core::error::Error) -> String {
+fn fail(error: qifl_core::error::Error) -> String {
     error.to_string()
 }
 
@@ -138,7 +138,7 @@ fn clear_clipboard(state: &App) {
 }
 
 fn clipboard_seconds() -> u64 {
-    debug_override("DAFTAR_CLIPBOARD_SECONDS").unwrap_or(CLIPBOARD_SECONDS)
+    debug_override("QIFL_CLIPBOARD_SECONDS").unwrap_or(CLIPBOARD_SECONDS)
 }
 
 /// Debug builds let tests shorten a timer. Release builds ignore these variables.
@@ -271,7 +271,7 @@ fn pick_file(app: &AppHandle, name: String, label: &str, extension: &str) -> Opt
 fn export_backup(app: AppHandle, window: WebviewWindow, state: State<App>, password: String, code: Option<String>, name: String) -> Reply {
     main_only(&window)?;
     let text = state.vault().export(&password, code.as_deref()).map_err(fail)?;
-    let Some(path) = pick_file(&app, name, "Qifl backup", "daftar") else { return Ok(Value::Bool(false)) };
+    let Some(path) = pick_file(&app, name, "Qifl backup", "qifl") else { return Ok(Value::Bool(false)) };
     std::fs::write(path, text).map_err(|_| "storage".to_string())?;
     Ok(Value::Bool(true))
 }
@@ -530,7 +530,7 @@ fn watch_for_auto_lock(app: AppHandle) {
             let now = SystemTime::now();
             let slept = now.duration_since(last_tick).is_ok_and(|gap| gap >= SLEEP_GAP);
             last_tick = now;
-            if state.vault().status() != daftar_core::vault::Status::Unlocked {
+            if state.vault().status() != qifl_core::vault::Status::Unlocked {
                 closed_ticks = 0;
                 waiting_ticks = 0;
                 continue;
@@ -546,7 +546,7 @@ fn watch_for_auto_lock(app: AppHandle) {
                 // The person has left the screen: no time to wait for the form.
                 let _ = app.emit_to("main", "vault:auto-lock", ());
                 std::thread::sleep(Duration::from_millis(800));
-                if state.vault().status() == daftar_core::vault::Status::Unlocked {
+                if state.vault().status() == qifl_core::vault::Status::Unlocked {
                     finish_lock(&app, &state);
                 }
                 closed_ticks = 0;
@@ -559,7 +559,7 @@ fn watch_for_auto_lock(app: AppHandle) {
                 waiting_ticks = 0;
                 continue;
             };
-            let limit_ms = debug_override("DAFTAR_AUTOLOCK_SECONDS").map_or(minutes as i64 * 60_000, |s| s as i64 * 1000);
+            let limit_ms = debug_override("QIFL_AUTOLOCK_SECONDS").map_or(minutes as i64 * 60_000, |s| s as i64 * 1000);
             let idle_ms = state.elapsed_ms() - state.last_activity_ms.load(Ordering::SeqCst);
             if idle_ms >= limit_ms {
                 // The UI saves any open form and locks itself; if it cannot, lock regardless.
@@ -646,15 +646,19 @@ fn open_window(app: &AppHandle, config: &tauri::utils::config::WindowConfig) -> 
 }
 
 /// Debug builds never touch real data: they use a throwaway folder unless a test names one.
-/// The data folder keeps the old name, so an installed copy keeps its vault (D4: name in the UI only).
+/// Release builds keep the vault in `%LOCALAPPDATA%\Qifl`; a vault from before the rename, in
+/// `%LOCALAPPDATA%\Daftar`, is copied there on the first start and the old folder is left as it is.
+/// The first app (v1) kept its vault in `~/DaftarData`; that path is its own and can't change.
 fn data_location(app: &AppHandle) -> Result<(PathBuf, Option<PathBuf>), String> {
     if cfg!(debug_assertions) {
-        let folder = std::env::var_os("DAFTAR_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("daftar-dev"));
-        return Ok((folder, std::env::var_os("DAFTAR_LEGACY_FILE").map(PathBuf::from)));
+        let folder = std::env::var_os("QIFL_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("qifl-dev"));
+        return Ok((folder, std::env::var_os("QIFL_LEGACY_FILE").map(PathBuf::from)));
     }
     let local = app.path().local_data_dir().map_err(|_| "no data folder")?;
     let home = app.path().home_dir().map_err(|_| "no home folder")?;
-    Ok((local.join("Daftar"), Some(home.join("DaftarData").join("vault.json"))))
+    let folder = local.join("Qifl");
+    qifl_core::storage::move_folder(&local.join("Daftar"), &folder).map_err(|e| format!("could not copy the Daftar vault: {e}"))?;
+    Ok((folder, Some(home.join("DaftarData").join("vault.json"))))
 }
 
 fn main() {
