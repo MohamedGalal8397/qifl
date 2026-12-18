@@ -6,7 +6,13 @@
 
 ## التثبيت
 
-شغّل `Daftar-Setup.exe`. مش محتاج صلاحيات Admin ولا أي برامج تانية.
+نزّل المشروع (من GitHub: **Code ← Download ZIP**، وفكّه) ودوس دبل كليك على **`install.bat`**. هو بيعمل كده بالترتيب:
+
+1. لو فيه installer (`*-setup.exe`) جنبه، بيشغّله.
+2. غير كده بينزّل آخر installer من [Releases](https://github.com/MohamedGalal8397/qifl/releases).
+3. لو مفيش release، بيبني قفل من الكود. محتاج Node.js و Rust و Visual Studio C++ Build Tools، ولو ناقص حاجة بيعرض إنه يسطّبها بـ `winget` (وبعدها شغّله تاني).
+
+الـ installer مش محتاج صلاحيات Admin، وبيتسطّب فوق النسخة القديمة من غير ما يلمس الخزنة.
 
 البيانات بتتحفظ في `%LOCALAPPDATA%\Daftar`، وإلغاء التثبيت مش بيمسحها. لنقلها لجهاز تاني استخدم النسخة الاحتياطية المشفرة.
 
