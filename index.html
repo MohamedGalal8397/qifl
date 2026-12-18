@@ -1,303 +1,77 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
   <head>
-    
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>دفتر — مساحتك اليومية</title>
+    <title>قفل · Qifl</title>
     <link rel="icon" href="icons/app-icon.png" />
     <link rel="stylesheet" href="style.css" />
-    <link rel="stylesheet" href="workspace.css" />
-    <meta name="theme-color" content="#147d68" />
+    <link rel="stylesheet" href="privacy.css" />
+    <meta name="theme-color" content="#1f6f5c" />
+    <script src="boot.js"></script>
   </head>
   <body>
+    <!-- The lock screen: create, open, import the old app's file, forgot password, restore. -->
     <section id="gate">
-      <div class="gate-card">
-        <button class="ghost language-toggle" type="button">English</button>
-        <img class="brand-icon" src="icons/app-icon.png" alt="" />
-        <h1>أهلًا بك في دفتر<span>.</span></h1>
-        <p id="gateHint">مكان واحد لكل التفاصيل اللي محتاج تفتكرها.</p>
-        <form id="unlockForm">
-          <label
-            >كلمة مرور الدفتر<input
-              id="password"
-              type="password"
-              required
-              minlength="8"
-              autocomplete="current-password"
-              placeholder="٨ أحرف على الأقل" /></label
-          ><label id="confirmField" hidden
-            >تأكيد كلمة المرور<input id="confirmPassword" type="password" minlength="8" autocomplete="new-password" /></label
-          ><p id="strengthMeter" class="strength" aria-live="polite" hidden></p
-          ><button class="primary" id="unlockButton">افتح مساحتك ←</button>
+      <div class="gate-card panel">
+        <div class="gate-top">
+          <img src="icons/app-icon.png" alt="" />
+          <div class="grow">
+            <h1 data-t="قفل|Qifl">قفل</h1>
+            <p id="gateHint"></p>
+          </div>
+          <button class="btn ghost small" id="gateLang" type="button">English</button>
+        </div>
+        <form id="unlockForm" autocomplete="off">
+          <label class="f"
+            ><span id="passwordLabel" data-t="كلمة السر|Password">كلمة السر</span>
+            <span class="joined"
+              ><input id="password" class="field ltr" type="password" required minlength="8" autocomplete="current-password" /><button
+                type="button"
+                class="btn"
+                id="showPassword"
+                aria-pressed="false"
+              ></button></span
+          ></label>
+          <label class="f" id="confirmField" hidden
+            ><span data-t="اكتبها تاني|Type it again">اكتبها تاني</span>
+            <input id="confirmPassword" class="field ltr" type="password" minlength="8" autocomplete="new-password"
+          /></label>
+          <p id="strengthMeter" class="strength" aria-live="polite" hidden></p>
+          <p id="linkWaiting" class="notice" hidden></p>
+          <button class="btn primary" id="unlockButton"></button>
           <p id="gateError" role="alert"></p>
         </form>
-        <small>بياناتك مشفرة ومحفوظة على هذا الجهاز فقط. احتفظ بكلمة المرور ورمز الاسترداد.</small>
-        <button id="forgotPassword" type="button" class="ghost" hidden>نسيت كلمة المرور؟</button>
-        <button id="startFresh" type="button" class="ghost" hidden>إنشاء دفتر جديد بدل الاستيراد</button>
-        <label class="restore-link"
-          >استعادة نسخة احتياطية<input type="file" id="gateRestore" accept=".daftar,.json" hidden
-        /></label>
-      </div>
-      <div class="gate-art">
-        <div class="art-note">كل تفاصيل يومك،<br />في مكانها<span>الصح.</span></div>
-        <p>أفكارك · حساباتك · التزاماتك</p>
+        <div class="gate-links">
+          <button id="forgotPassword" type="button" hidden data-t="نسيت كلمة السر؟|Forgot the password?"></button>
+          <button id="startFresh" type="button" hidden data-t="خزنة جديدة بدل الاستيراد|A new vault instead"></button>
+          <label
+            ><span data-t="استرجع نسخة احتياطية|Restore a backup"></span
+            ><input type="file" id="gateRestore" accept=".daftar,.json" hidden
+          /></label>
+        </div>
+        <p class="gate-foot" data-t="متشفّرة وعلى الجهاز ده بس. احتفظ بكلمة السر ورمز الاسترداد.|Encrypted, and on this device only. Keep the password and the recovery code safe."></p>
       </div>
     </section>
-    <div id="app" hidden>
-      <aside>
-        <a class="brand" href="#"> <img class="brand-icon" src="icons/app-icon.png" alt="" /> دفتر<span class="brand-dot">.</span></a>
-        <p class="eyebrow">مساحتك الشخصية</p>
-        <nav id="nav"></nav>
-        <div class="sidebar-bottom">
-          <div class="local-indicator"><i></i> محفوظ على جهازك</div>
-          <small>تفاصيل صغيرة. يوم أكثر ترتيبًا.</small><button id="lock" class="ghost">قفل الدفتر ↗</button>
-        </div>
-      </aside>
-      <main>
-        <header>
-          <div class="breadcrumb">مساحتي <span>/</span> <b id="crumb">نظرة عامة</b></div>
-          <div class="header-actions">
-            <button class="ghost language-toggle" type="button">English</button
-            ><button id="export" class="ghost">↓ نسخة احتياطية</button
-            ><button id="settings" class="ghost">⚙ الإعدادات</button>
-          </div>
-        </header>
-        <div class="page">
-          <div class="page-heading">
-            <div>
-              <p class="eyebrow" id="today"></p>
-              <h1 id="pageTitle">كل حاجة في مكانها<span>.</span></h1>
-              <p id="subtitle">مساحة هادئة لترتيب تفاصيل يومك ومتابعة التزاماتك.</p>
-            </div>
-            <button id="add" class="primary">＋ إضافة جديدة</button>
-          </div>
-          <section id="todayPanel" hidden></section>
-          <section id="stats" class="stats"></section>
-          
-          <div class="section-heading">
-            <h2 id="listTitle">آخر الإضافات</h2>
-            <span id="count"></span>
-          </div>
-          <div class="filters">
-            <input id="search" placeholder="ابحث عن عنوان، ملاحظة أو بيئة…" aria-label="بحث" /><select
-              id="envFilter"
-              aria-label="البيئة"
-            >
-              <option value="">كل البيئات</option>
-              <option>Personal</option>
-              <option>Development</option>
-              <option>Staging</option>
-              <option>Production</option></select
-            ><select id="noteTypeFilter" hidden aria-label="نوع الملاحظة">
-              <option value="">كل الأنواع</option>
-              <option value="query">استعلام</option>
-              <option value="task">مهمة</option>
-              <option value="other">أخرى</option></select
-            ><select id="noteFolderFilter" hidden aria-label="الفولدر"></select
-            ><button id="noteFolderNew" type="button" class="ghost" hidden>＋ فولدر</button
-            ><button id="noteFolderRename" type="button" class="ghost" hidden>إعادة تسمية</button
-            ><button id="noteFolderDelete" type="button" class="ghost" hidden>حذف الفولدر</button
-            ><select id="taskFilter" hidden aria-label="حالة المهام">
-              <option value="open">المفتوحة</option>
-              <option value="overdue">المتأخرة</option>
-              <option value="done">المنتهية</option>
-              <option value="all">الكل</option></select
-            ><select id="expensePeriod" hidden aria-label="فترة المصروفات">
-              <option value="month">الشهر</option>
-              <option value="year">السنة</option></select
-            ><input id="month" type="month" hidden aria-label="الشهر" /><select
-              id="expenseStatus"
-              hidden
-              aria-label="حالة الدفع"
-            >
-              <option value="all">كل الحالات</option>
-              <option value="unpaid">مطلوب دفعها</option>
-              <option value="paid">مدفوعة</option>
-            </select>
-          </div>
-          <div id="list" class="cards"></div>
-          <footer>
-            <span id="saveStatus">كل تغييراتك محفوظة محليًا</span><span>دفتر • مساحتك الخاصة</span>
-          </footer>
-        </div>
-      </main>
-    </div>
-    <dialog id="editor">
-      <form id="entryForm">
-        <div class="modal-heading">
-          <h2 id="editorTitle">إضافة جديدة</h2>
-          <button type="button" class="close" data-close="editor">×</button>
-        </div>
-        <input id="entryId" type="hidden" />
-        <div class="form-grid">
-          <label>القسم<select id="kind"></select></label
-          ><label id="noteTypeField"
-            >نوع الملاحظة<select id="noteType">
-              <option value="other">أخرى</option>
-              <option value="query">استعلام</option>
-              <option value="task">مهمة</option>
-            </select></label
-          ><label
-            >البيئة<select id="environment">
-              <option value="">No environment</option>
-              <option>Personal</option>
-              <option>Development</option>
-              <option>Staging</option>
-              <option>Production</option>
-            </select></label
-          ><label class="full"
-            >العنوان<input
-              id="title"
-              dir="auto"
-              required
-              maxlength="160"
-              placeholder="سمّي الحاجة عشان تلاقيها بسهولة" /></label
-          ><label class="full" id="urlField"
-            >الرابط<input id="url" type="url" placeholder="https://" dir="ltr" /></label
-          ><label id="usernameField"
-            >اسم المستخدم / البريد<span class="field-row"
-              ><input id="username" autocomplete="off" spellcheck="false" dir="ltr" /><button
-                type="button"
-                id="copyUsername"
-                class="ghost"
-              >
-                نسخ
-              </button></span
-            ></label
-          ><label id="secretField"
-            >كلمة المرور<span class="field-row"
-              ><input id="secret" type="password" autocomplete="new-password" spellcheck="false" dir="ltr" /><button
-                type="button"
-                id="revealSecret"
-                class="ghost"
-              >
-                إظهار
-              </button
-              ><button type="button" id="copySecret" class="ghost">نسخ</button
-              ><button type="button" id="generateSecret" class="ghost">توليد</button></span
-            ></label
-          ><label id="meetingFrequencyField"
-            >Frequency<select id="meetingFrequency">
-              <option value="ONCE">One time</option>
-              <option value="DAILY">Daily</option>
-            </select></label
-          ><label id="meetingTimeField">Meeting time<input id="meetingTime" type="time" /></label
-          ><label id="meetingStatusField"
-            >Meeting status<select id="meetingStatus">
-              <option>PROCESSING</option>
-              <option>COMPLETED</option>
-              <option>CANCELLED</option>
-            </select></label
-          ><label id="noteFolderField">Note folder<select id="noteFolder"></select></label
-          ><label id="dateField">التاريخ والوقت<input id="date" type="datetime-local" /></label
-          ><label class="full"
-            >المحتوى / ملاحظات<textarea
-              id="body"
-              dir="auto"
-              rows="6"
-              placeholder="اكتب التفاصيل هنا…"
-            ></textarea></label
-          ><label class="checkbox full"><input id="favorite" type="checkbox" /> تثبيت في المفضلة</label>
-        </div>
-        <div class="modal-actions">
-          <button class="primary">حفظ</button
-          ><button type="button" class="ghost" data-close="editor">إلغاء</button>
-        </div>
-      </form>
-    </dialog>
-    <dialog id="expenseEditor">
-      <form id="expenseForm">
-        <div class="modal-heading">
-          <h2>تفاصيل المصروف</h2>
-          <button type="button" class="close" data-close="expenseEditor">×</button>
-        </div>
-        <input id="expenseId" type="hidden" />
-        <div class="form-grid">
-          <label class="full"
-            >اسم المصروف<input id="expenseTitle" required placeholder="إيجار، اشتراك، فاتورة…" /></label
-          ><label>المبلغ<input id="amount" type="number" min="0.01" step="0.01" required /></label
-          ><label
-            >العملة<select id="currency">
-              <option>EGP</option>
-              <option>USD</option>
-              <option>EUR</option>
-              <option>SAR</option>
-              <option>AED</option>
-            </select></label
-          ><label>تاريخ الاستحقاق<input id="due" type="date" required /></label
-          ><label
-            >التكرار<select id="repeat">
-              <option value="once">مرة واحدة</option>
-              <option value="monthly">كل شهر</option>
-              <option value="yearly">كل سنة</option>
-            </select></label
-          ><label>آخر موعد (اختياري)<input id="endDate" type="date" /></label
-          ><label class="full"
-            >التصنيف<select id="category">
-              <option>منزل وفواتير</option>
-              <option>اشتراكات</option>
-              <option>طعام ومشتريات</option>
-              <option>مواصلات</option>
-              <option>صحة</option>
-              <option>تعليم</option>
-              <option>أخرى</option>
-            </select></label
-          ><label class="full">ملاحظات<textarea id="expenseNote" rows="3"></textarea></label>
-        </div>
-        <p class="help">التكرار يبدأ من تاريخ الاستحقاق. يمكنك تسجيل دفع كل قسط بشكل مستقل.</p>
-        <div class="modal-actions">
-          <button class="primary">حفظ المصروف</button
-          ><button type="button" class="ghost" data-close="expenseEditor">إلغاء</button>
-        </div>
-      </form>
-    </dialog>
-    <dialog id="dataDialog">
-      <div class="modal-heading">
-        <h2>الإعدادات</h2>
-        <button class="close" data-close="dataDialog">×</button>
+
+    <!-- The desk: everything on one screen (like Masar). -->
+    <div id="app" class="shell" hidden>
+      <header class="topbar panel" id="topbar"></header>
+      <div class="desk">
+        <nav class="rail panel" id="rail"></nav>
+        <main class="middle" id="middle"></main>
+        <aside class="side" id="side"></aside>
       </div>
-      <p>الحفظ تلقائي في ملف مشفر على جهازك. استخدم نسخة احتياطية لنقل بياناتك لجهاز تاني.</p>
-      <section id="desktopStorage">
-        <label>موقع حفظ البيانات<span id="dataPath" data-user-content dir="ltr"></span></label
-        ><button id="openDataFolder" class="ghost">فتح مجلد البيانات</button>
-      </section>
-      <label class="file-button"
-        >↑ استيراد ملفات Notepad<input id="importText" type="file" accept=".txt,.sql,.md" multiple hidden
-      /></label>
-      <p class="help">
-        كل ملف يُضاف كملاحظة خاصة، ويمكن تعديل قسمه بعد الاستيراد. الملفات الأصلية تبقى كما هي.
-      </p>
-      <label class="file-button"
-        >↑ استعادة نسخة دفتر المشفرة<input id="restore" type="file" accept=".daftar,.json" hidden
-      /></label>
-      <p class="help">الاستعادة تستبدل بيانات الدفتر الحالية بعد تأكيدك. تحتاج كلمة مرور النسخة المستوردة.</p>
-    </dialog>
-    <dialog id="backupPasswordDialog">
-      <form method="dialog">
-        <h2 id="backupDialogTitle">نسخة احتياطية</h2>
-        <label
-          ><span id="backupPasswordLabel">كلمة المرور</span
-          ><input id="backupPassword" type="password" required autocomplete="off"
-        /></label>
-        <label id="currentPasswordField" hidden
-          >كلمة مرور الدفتر الحالي<input id="currentPassword" type="password" autocomplete="off"
-        /></label>
-        <div class="modal-actions">
-          <button class="primary" value="ok">متابعة</button
-          ><button class="ghost" value="cancel" formnovalidate>إلغاء</button>
-        </div>
-      </form>
-    </dialog>
+    </div>
+
     <div id="toast" role="status" hidden></div>
     <script src="bridge.js"></script>
-    <script src="i18n.js"></script>
-    <script src="features-model.js"></script>
-    <script src="app.js"></script>
-    <script src="features-ui.js"></script>
+    <script src="model.js"></script>
     <script src="privacy.js"></script>
-    <script src="scratchpad.js"></script>
-    <script src="enhancements-ui.js"></script>
-    <script src="today.js"></script>
+    <script src="ui.js"></script>
+    <script src="views-vault.js"></script>
+    <script src="views-money.js"></script>
+    <script src="views-system.js"></script>
+    <script src="app.js"></script>
   </body>
 </html>

@@ -11,24 +11,6 @@
     }
   };
 
-  const messages = {
-    wrong_password: 'Wrong password. Check it and try again.',
-    rate_limited: 'Too many attempts. Wait a little and try again.',
-    locked: 'The notebook is locked.',
-    vault_exists: 'A notebook already exists on this device.',
-    no_vault: 'No notebook was found on this device.',
-    corrupt: 'This file is damaged or is not a Daftar file.',
-    too_large: 'The notebook is too large to save.',
-    weak_password: 'Use a different password of at least 8 characters.',
-    reauth_required: 'Confirm your password again to continue.',
-    stale: 'The notebook changed. Close this form and try again.',
-    conflict: 'This item changed in another window. Your draft is still here: copy it, then refresh.',
-    forbidden: 'This action is not available.',
-    invalid_code: 'That code is not valid.',
-    storage: 'Could not write to the data folder. Check disk space and permissions.'
-  };
-  window.vaultError = code => messages[code] || code;
-
   window.desktopVault = {
     status: () => call('status'),
     create: password => call('create', { password }),
@@ -45,32 +27,29 @@
     setDuress: (password, duress) => call('set_duress', { password, duress }),
     disableDuress: password => call('disable_duress', { password }),
     exportBackup: (password, code, name) => call('export_backup', { password, code, name }),
+    exportMasar: (password, name) => call('export_masar', { password, name }),
+    removeMoved: password => call('remove_moved', { password }),
     restore: (text, password, current) => call('restore', { text, password, current }),
-    copySecret: value => call('copy_secret', { value }),
+    copySecret: (value, id) => call('copy_secret', { value, id: id || null }),
     copyText: value => call('copy_text', { value }),
+    pasteText: () => call('paste_text'),
     generatePassword: length => call('generate_password', { length }),
     openFolder: () => call('open_folder'),
     openUrl: url => call('open_url', { url }),
-    openScratch: id => call('scratch_open', { id }),
-    scratchRead: () => call('scratch_read'),
-    scratchChange: request => call('scratch_change', { request }),
-    onChange: callback => listen('vault:changed', callback),
+    setCaptureProtection: enabled => call('set_capture_protection', { enabled }),
+    setProtocol: enabled => call('set_protocol', { enabled }),
+    takeDeepLink: () => call('take_deep_link'),
+    masar: {
+      status: port => call('masar_status', { port }),
+      inbox: (port, text) => call('masar_inbox', { port, text }),
+      reminder: (port, title, every, first, id) => call('masar_reminder', { port, title, every, first, id }),
+      task: (port, title) => call('masar_task', { port, title }),
+      places: port => call('masar_places', { port })
+    },
     onLocked: callback => listen('vault:locked', callback),
     onAutoLock: callback => listen('vault:auto-lock', callback),
     onQuickCapture: callback => listen('app:quick-capture', callback),
-    onScratchKept: callback => listen('scratch:kept', callback)
-  };
-
-  window.scratchVault = {
-    read: () => call('scratch_read'),
-    change: request => call('scratch_change', { request }),
-    ready: () => call('scratch_ready'),
-    close: () => call('scratch_close'),
-    keepOpen: () => call('scratch_keep'),
-    focusMain: () => call('focus_main'),
-    onChange: callback => listen('vault:changed', callback),
-    onSelect: callback => listen('scratch:select', event => callback(event.payload)),
-    onClosing: callback => listen('scratch:closing', callback)
+    onDeepLink: callback => listen('app:deep-link', callback)
   };
 
   // Anything the user does here postpones auto-lock. Reported at most every 15 seconds.

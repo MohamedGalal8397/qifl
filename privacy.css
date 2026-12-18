@@ -1,0 +1,163 @@
+/* Page privacy (S5.17): masks drawn over parts of the screen. Visual only. */
+#privacyLayer {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  pointer-events: none;
+  z-index: 2147483647;
+  overflow: hidden;
+}
+#privacyToolbar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  max-height: 60dvh;
+  overflow: auto;
+  pointer-events: auto;
+  z-index: 3;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 6px;
+  box-shadow: var(--pop);
+  font-size: 12px;
+}
+#privacyToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  color: var(--ink);
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: bold;
+}
+.privacy-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+#privacyPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 8px 8px;
+  min-width: 0;
+}
+.privacy-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
+#privacyToolbar label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+#privacyToolbar select {
+  padding: 7px 8px;
+  width: auto;
+  max-width: 160px;
+  font-size: 12px;
+}
+#privacyPanel button {
+  padding: 7px 12px;
+  font-size: 12px;
+  background: var(--card-2);
+  color: var(--ink);
+}
+#privacyPanel .privacy-exit {
+  background: transparent;
+  color: var(--bad);
+  border: 1px solid var(--line);
+}
+#privacyToolbar small {
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+}
+#privacyNotice:empty {
+  display: none;
+}
+.privacy-mask {
+  position: absolute;
+  background: #24352f;
+  pointer-events: none;
+}
+.privacy-region {
+  position: absolute;
+  border: 2px dashed #6cb896;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: move;
+}
+.privacy-reveal {
+  background: transparent;
+  pointer-events: none;
+}
+.privacy-reveal:focus {
+  outline: 3px solid #e0ac39;
+}
+.privacy-remove {
+  position: absolute;
+  right: 0;
+  top: 0;
+  padding: 2px 8px;
+  border-radius: 0;
+  background: var(--card);
+  color: #111;
+  pointer-events: auto;
+}
+.privacy-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  background: var(--card);
+  color: #111;
+  cursor: nwse-resize;
+  pointer-events: auto;
+  padding: 4px;
+}
+.privacy-reveal::before {
+  content: '⇕';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  background: var(--card);
+  color: #111;
+  font-size: 11px;
+  padding: 7px;
+  pointer-events: auto;
+  cursor: move;
+}
+#privacyLayer.privacy-selecting {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+#privacySelection {
+  position: absolute;
+  border: 2px solid #e0ac39;
+  background: #e0ac3920;
+  pointer-events: none;
+}

@@ -3,9 +3,10 @@
   "productName": "Daftar",
   "version": "2.0.0",
   "private": true,
-  "description": "Daftar: bilingual personal organizer for notes, accounts, tasks and expenses",
+  "description": "Qifl (formerly Daftar): a local vault for accounts, secure notes and money",
   "scripts": {
-    "test": "node test.cjs && node features.test.cjs && cd src-tauri && cargo test -p daftar-core",
+    "test": "node tests/model.test.cjs && cd src-tauri && cargo test -p daftar-core -p daftar",
+    "audit": "node scripts/audit.cjs",
     "e2e": "node tests/e2e.cjs",
     "build": "tauri build"
   },
